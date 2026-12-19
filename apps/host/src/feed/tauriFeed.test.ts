@@ -17,7 +17,7 @@ describe("tauriFeed", () => {
   it("leverer payload fra HOST_EVENT til lytteren", async () => {
     const f = fakeListen();
     const got: HostEvent[] = [];
-    createTauriFeed(f.listen as never).subscribe((e) => got.push(e));
+    createTauriFeed(f.listen as never, async () => {}).subscribe((e) => got.push(e));
     await Promise.resolve();
     f.emit({ type: "tick", songMs: 42 });
     expect(got).toEqual([{ type: "tick", songMs: 42 }]);
@@ -25,7 +25,7 @@ describe("tauriFeed", () => {
   it("avmelding stopper levering og kaller unlisten", async () => {
     const f = fakeListen();
     const got: HostEvent[] = [];
-    const stop = createTauriFeed(f.listen as never).subscribe((e) => got.push(e));
+    const stop = createTauriFeed(f.listen as never, async () => {}).subscribe((e) => got.push(e));
     await Promise.resolve();
     stop();
     f.emit({ type: "tick", songMs: 1 });
@@ -34,10 +34,44 @@ describe("tauriFeed", () => {
   });
   it("avmelding før lytteren er klar rydder opp likevel", async () => {
     const f = fakeListen();
-    const stop = createTauriFeed(f.listen as never).subscribe(() => {});
+    const stop = createTauriFeed(f.listen as never, async () => {}).subscribe(() => {});
     stop();
     await Promise.resolve();
     await Promise.resolve();
     expect(f.unlisten).toHaveBeenCalledOnce();
+  });
+  it("sier fra til Rust (host_ready) først etter at listen() er klar", async () => {
+    const order: string[] = [];
+    const listen = vi.fn(async () => {
+      order.push("listen");
+      return () => {};
+    });
+    const ready = vi.fn(async () => {
+      order.push("ready");
+    });
+    createTauriFeed(listen as never, ready).subscribe(() => {});
+    expect(ready).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(order).toEqual(["listen", "ready"]);
+  });
+  it("kaller ikke host_ready når det er avmeldt før lytteren er klar", async () => {
+    const f = fakeListen();
+    const ready = vi.fn(async () => {});
+    createTauriFeed(f.listen as never, ready).subscribe(() => {})();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ready).not.toHaveBeenCalled();
+  });
+  it("host_ready som feiler gir bare en advarsel og lytteren virker videre", async () => {
+    const f = fakeListen();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const got: HostEvent[] = [];
+    createTauriFeed(f.listen as never, async () => {
+      throw new Error("ukjent kommando");
+    }).subscribe((e) => got.push(e));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(warn).toHaveBeenCalledOnce();
+    f.emit({ type: "tick", songMs: 7 });
+    expect(got).toHaveLength(1);
+    warn.mockRestore();
   });
 });

@@ -3,6 +3,8 @@ import { Container, Graphics, Text } from "pixi.js";
 import type { LineRating, LineView } from "@salmestar/protocol";
 import type { LaneLayout } from "../game/layout";
 import type { PlayerState } from "../game/state";
+import { uiText } from "../uiText";
+import { isHitPoint, trailSegments } from "../game/trail";
 import {
   midiToY,
   noteHeight,
@@ -22,13 +24,6 @@ import { FONT_STACK, mix, parseColor, type Palette, type SceneTheme } from "./th
 export const WINDOW_MS = 5000;
 export const NOW_FRAC = 0.2;
 
-const RATING_LABEL: Record<LineRating, string> = {
-  poor: "Svakt",
-  ok: "Greit",
-  good: "Bra",
-  great: "Flott",
-  perfect: "Perfekt!",
-};
 const POPUP_MS = 1600;
 
 const spaced = (n: number): string => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -235,7 +230,7 @@ export class LaneView {
     const showCombo = ps.combo >= 2;
     this.comboText.visible = showCombo;
     if (showCombo) {
-      this.comboText.text = `Kombo ×${ps.combo}`;
+      this.comboText.text = uiText.kombo(ps.combo);
       this.comboText.scale.set(1 + 0.25 * this.comboPulse);
     }
     this.root.alpha = ps.player.connected ? 1 : 0.4;
@@ -250,20 +245,12 @@ export class LaneView {
     if (trail.length === 0) return;
     const hw = this.layout.highway;
     const yOf = (midi: number): number => Math.max(hw.y + 4, Math.min(hw.y + hw.h - 4, midiToY(midi, this.range, hw.y, hw.h)));
-    const miss: number[] = [];
-    const hit: number[] = [];
-    let prev: (typeof trail)[number] | null = null;
-    for (const pt of trail) {
-      if (pt.t < from - 100) {
-        prev = pt;
-        continue;
-      }
-      if (prev && pt.midi !== null && prev.midi !== null && pt.t - prev.t <= 90) {
-        const arr = pt.hit ? hit : miss;
-        arr.push(timeToX(prev.t, now, this.vp), yOf(prev.midi), timeToX(pt.t, now, this.vp), yOf(pt.midi));
-      }
-      prev = pt;
-    }
+    // Stykkene bestemmes i ren logikk (game/trail.ts); her gjør vi dem om til piksler.
+    const seg = trailSegments(trail, this.lines, from - 100);
+    const toPx = (flat: number[]): number[] =>
+      flat.map((v, i) => (i % 2 === 0 ? timeToX(v, now, this.vp) : yOf(v)));
+    const miss = toPx(seg.miss);
+    const hit = toPx(seg.hit);
     const stroke = (pts: number[], width: number, color: number, alpha: number): void => {
       if (pts.length === 0) return;
       for (let i = 0; i < pts.length; i += 4) g.moveTo(pts[i]!, pts[i + 1]!).lineTo(pts[i + 2]!, pts[i + 3]!);
@@ -279,7 +266,7 @@ export class LaneView {
       const x = timeToX(last.t, now, this.vp);
       const y = yOf(last.midi);
       g.circle(x, y, 11).fill({ color: this.color, alpha: 0.35 });
-      g.circle(x, y, 6.5).fill({ color: last.hit ? 0xffffff : mix(this.color, 0xffffff, 0.35) });
+      g.circle(x, y, 6.5).fill({ color: isHitPoint(this.lines, last) ? 0xffffff : mix(this.color, 0xffffff, 0.35) });
     }
   }
 
@@ -298,7 +285,7 @@ export class LaneView {
     const key = `${pop.lineIndex}:${pop.rating}:${pop.atMs}`;
     if (key !== this.popupKey) {
       this.popupKey = key;
-      t.text = RATING_LABEL[pop.rating];
+      t.text = uiText.rating[pop.rating];
       t.style.fill = pop.rating === "poor" ? this.palette.dim : pop.rating === "perfect" ? 0xffffff : pop.rating === "ok" ? this.palette.text : this.palette.gold;
       t.style.fontSize = Math.round(Math.max(18, Math.min(40, this.layout.highway.h * 0.2)));
     }

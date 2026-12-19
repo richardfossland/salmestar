@@ -3,6 +3,7 @@ import { Container, Graphics, Text } from "pixi.js";
 import type { PlayerResult } from "@salmestar/protocol";
 import type { PlayerState } from "../game/state";
 import type { Rect } from "../game/layout";
+import { uiText } from "../uiText";
 import { FONT_STACK, parseColor, type Palette } from "./theme";
 
 const txt = (size: number, fill: number, weight: "400" | "600" | "700" | "800" = "700"): Text =>
@@ -51,8 +52,8 @@ export class IdleView {
   constructor(palette: Palette) {
     this.title = txt(96, palette.gold, "800");
     this.sub = txt(30, palette.dim, "600");
-    this.title.text = "SalmeStar";
-    this.sub.text = "Venter på sang …";
+    this.title.text = uiText.venterTittel;
+    this.sub.text = uiText.venterTekst;
     this.title.anchor.set(0.5);
     this.sub.anchor.set(0.5);
     this.root.addChild(this.title, this.sub);
@@ -101,7 +102,7 @@ export class ResultsView {
     for (const c of this.body.removeChildren()) c.destroy({ children: true });
     const s = Math.min(this.w / 1280, this.h / 720);
     const head = txt(Math.round(64 * s), this.palette.gold, "800");
-    head.text = "Resultat";
+    head.text = uiText.resultat;
     head.anchor.set(0.5, 0);
     head.position.set(this.w / 2, this.h * 0.12);
     this.body.addChild(head);

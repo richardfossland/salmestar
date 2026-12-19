@@ -1,0 +1,16 @@
+{
+  "_kommentar": "Vanlig brukertekst på storskjermen. Rediger fritt; {n} i «kombo» byttes med tallet.",
+  "rangering": {
+    "poor": "Svakt",
+    "ok": "Greit",
+    "good": "Bra",
+    "great": "Flott",
+    "perfect": "Perfekt!"
+  },
+  "kombo": "Kombo ×{n}",
+  "resultat": "Resultat",
+  "venter": {
+    "tittel": "SalmeStar",
+    "tekst": "Venter på sang …"
+  }
+}

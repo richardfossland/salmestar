@@ -22,6 +22,28 @@ describe("SongClock", () => {
     c.tick(5000, 0);
     expect(c.now(10_000)).toBe(5000 + MAX_EXTRAPOLATION_MS);
   });
+  it("pause: frosne tikk stopper gjettingen og viser nøyaktig songMs", () => {
+    const c = new SongClock();
+    c.tick(900, 0);
+    c.tick(916, 16);
+    expect(c.now(32)).toBeGreaterThan(916); // fortsatt i gang
+    c.tick(1000, 50); // siste vanlige tikk før pause
+    c.now(60);
+    c.tick(1000, 150); // første frosne tikk
+    expect(c.now(150)).toBe(1000);
+    expect(c.now(200)).toBe(1000);
+    c.tick(1000, 250);
+    expect(c.now(1000)).toBe(1000);
+  });
+  it("fortsett etter pause: ingen 120 ms-hopp, klokka går videre fra riktig sted", () => {
+    const c = new SongClock();
+    c.tick(1000, 0);
+    c.tick(1000, 100);
+    expect(c.now(100)).toBe(1000);
+    c.tick(1016, 116); // spillet fortsetter
+    expect(c.now(116)).toBe(1016);
+    expect(c.now(126)).toBe(1026);
+  });
   it("snapper ved søk, både fremover og bakover", () => {
     const c = new SongClock();
     c.tick(5000, 0);

@@ -1,5 +1,6 @@
 // Spilltilstand på skjermen, bygget bare av HostEvent-er. Skjermen regner ingen poeng selv:
 // `score`, `combo` og rangeringer kommer ferdige fra Rust.
+import { SEEK_THRESHOLD_MS } from "./clock";
 import type { HostEvent, LineRating, Player, PlayerResult, SongView } from "@salmestar/protocol";
 
 export interface PitchPoint {
@@ -53,8 +54,6 @@ export const KEEP_MS = 9000;
 export const FRAME_MS = 20;
 /** Største hull mellom to trefframmer som fortsatt regnes som samme treff. */
 export const HIT_GAP_MS = 45;
-/** Hopp bakover i tid som tyder på søk, og som tømmer kurver. */
-export const SEEK_BACK_MS = 300;
 
 export function createGameState(): GameState {
   return {
@@ -92,11 +91,14 @@ export function pruneBefore(player: Pick<PlayerState, "trail" | "hits">, cutoff:
   if (j > 0) player.hits.splice(0, j);
 }
 
-/** Fjerner alt som ligger etter `t` (etter søk bakover). */
+/** Fjerner alt som ligger etter `t` (etter søk bakover), slik at kurve og treffspenn forblir sortert. */
 function dropAfter(state: GameState, t: number): void {
   for (const p of state.players) {
     while (p.trail.length && p.trail[p.trail.length - 1]!.t > t) p.trail.pop();
     while (p.hits.length && p.hits[p.hits.length - 1]!.start > t) p.hits.pop();
+    const last = p.hits[p.hits.length - 1];
+    if (last && last.end > t) last.end = t;
+    if (p.popup && p.popup.atMs > t) p.popup = null;
   }
 }
 
@@ -127,7 +129,7 @@ export function applyEvent(state: GameState, event: HostEvent, nowSongMs = state
       return;
     }
     case "tick": {
-      if (event.songMs < state.songMs - SEEK_BACK_MS) dropAfter(state, event.songMs);
+      if (event.songMs < state.songMs - SEEK_THRESHOLD_MS) dropAfter(state, event.songMs);
       state.songMs = event.songMs;
       for (const p of state.players) pruneBefore(p, event.songMs - KEEP_MS);
       return;
@@ -135,6 +137,12 @@ export function applyEvent(state: GameState, event: HostEvent, nowSongMs = state
     case "pitch": {
       const p = state.byId.get(event.playerId);
       if (!p) return;
+      // Pitch kan komme før første Tick etter et søk bakover: oppdag hoppet her også.
+      const prev = p.trail[p.trail.length - 1];
+      if (prev && event.songMs < prev.t - SEEK_THRESHOLD_MS) {
+        dropAfter(state, event.songMs);
+        state.songMs = event.songMs;
+      }
       p.trail.push({ t: event.songMs, midi: event.midi, hit: event.hit });
       if (event.hit && event.midi !== null) addHit(p.hits, event.songMs);
       return;

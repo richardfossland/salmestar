@@ -12,6 +12,18 @@ pnpm --filter @salmestar/host dev
 Parametere: `?scenario=solo|duet|four|duet4`, `&speed=2`, `&loop=0`, `&bar=0` (skjul knappene; «H» veksler).
 `?feed=fake` tvinger falsk feed også inne i Tauri. Inne i Tauri brukes `tauriFeed` (hendelsen `HOST_EVENT`).
 
+## TODO for koordinatoren: `host_ready`
+
+Tauri spiller ikke av hendelser på nytt. Skjermen kaller derfor Tauri-kommandoen `host_ready` **etter** at `listen(HOST_EVENT)` er klar
+(`src/feed/tauriFeed.ts`, hver gang den abonnerer, også etter reload). Rust må:
+
+1. registrere kommandoen `host_ready` i `src-tauri` (finnes ikke ennå; til da gir skjermen én konsolladvarsel), og
+2. først da sende `SongLoaded` (og gjeldende `Score` osv. hvis en sang allerede pågår), ellers blir skjermen tom.
+
+## Tekst
+
+All vanlig brukertekst (rangeringsord, «Resultat», «Kombo», ventetekst) ligger i `content/ui.nb.json` og leses via `src/uiText.ts`.
+
 ## Oppbygging
 
 - `src/feed/` kildene til `HostEvent` (`tauriFeed`, `fakeFeed` med `fakeSession`/`fakeSinger`/`demoSongs`).

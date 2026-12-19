@@ -85,6 +85,30 @@ describe("applyEvent", () => {
     expect(s.byId.get("a")!.trail).toHaveLength(0);
     expect(s.songMs).toBe(1000);
   });
+  it("søk bakover oppdaget i Pitch (før første Tick) rydder kurve og treff", () => {
+    const s = load();
+    applyEvent(s, { type: "tick", songMs: 5000 });
+    for (const t of [4900, 4920, 4940]) applyEvent(s, { type: "pitch", playerId: "a", songMs: t, midi: 60, hit: true });
+    applyEvent(s, { type: "pitch", playerId: "b", songMs: 4940, midi: 60, hit: true });
+    applyEvent(s, { type: "pitch", playerId: "a", songMs: 1000, midi: 62, hit: true });
+    const a = s.byId.get("a")!;
+    expect(a.trail.map((p) => p.t)).toEqual([1000]);
+    expect(a.hits).toHaveLength(1);
+    expect(a.hits[0]!.start).toBeLessThan(1000);
+    // Andre spillere ryddes også, siden søket gjelder hele sangen.
+    expect(s.byId.get("b")!.trail).toHaveLength(0);
+    // Kurver og spenn er sortert etter videre pitch.
+    applyEvent(s, { type: "pitch", playerId: "a", songMs: 1020, midi: 62, hit: true });
+    applyEvent(s, { type: "pitch", playerId: "a", songMs: 1600, midi: 62, hit: true });
+    expect(a.trail.map((p) => p.t)).toEqual([1000, 1020, 1600]);
+    for (let i = 1; i < a.hits.length; i++) expect(a.hits[i]!.start).toBeGreaterThanOrEqual(a.hits[i - 1]!.end);
+  });
+  it("lite bakoverhopp (jitter) tømmer ikke", () => {
+    const s = load();
+    applyEvent(s, { type: "pitch", playerId: "a", songMs: 1000, midi: 60, hit: true });
+    applyEvent(s, { type: "pitch", playerId: "a", songMs: 960, midi: 60, hit: true });
+    expect(s.byId.get("a")!.trail).toHaveLength(2);
+  });
   it("finished lagrer resultatene", () => {
     const s = load();
     const ev: HostEvent = { type: "finished", results: [{ playerId: "a", score: 9000, title: "Kantor" }] };
