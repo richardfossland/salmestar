@@ -1,0 +1,12 @@
+[package]
+name = "salmestar-protocol"
+description = "Delte meldingstyper mellom vert og mobil. TypeScript genereres med `cargo test -p salmestar-protocol`."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+ts-rs = "12"

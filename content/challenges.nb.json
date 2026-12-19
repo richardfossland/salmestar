@@ -1,0 +1,13 @@
+{
+  "_kommentar": "Utfordringskort. scoreEffect er bare satt på kort som endrer poeng.",
+  "challenges": [
+    { "id": "biskop", "text": "Syng som en biskop: dyp, langsom og høytidelig." },
+    { "id": "opera", "text": "Operavibrato på hver eneste tone." },
+    { "id": "hvisk", "text": "Hviskerunde: lavt volum, poeng teller likevel." },
+    { "id": "hand-opp", "text": "Syng med hånden høyt i lufta hele sangen." },
+    { "id": "lovsangsleder", "text": "Lovsangsleder-modus: si «kom igjen, alle sammen!» mellom versene." },
+    { "id": "dirigent", "text": "Dirigentrunde: dirigér de andre mens du synger." },
+    { "id": "dobbel-refreng", "text": "Dobbel poeng på refrenget.", "scoreEffect": "doubleChorus" },
+    { "id": "bytt-mik", "text": "Bytt mikrofon med motstanderen midt i sangen." }
+  ]
+}

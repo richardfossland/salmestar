@@ -1,0 +1,14 @@
+/* Kirkeglass-paletten. Designet (agent H) bygger videre på disse variablene. */
+:root {
+  --glass-blue: #1e3a8a;
+  --glass-ruby: #9f1239;
+  --glass-emerald: #047857;
+  --glass-gold: #d4a017;
+  --bg: #0b0f1e;
+  --text: #f5f1e6;
+  color-scheme: dark;
+}
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; }
+#app { height: 100%; }
+.title, .join { height: 100%; display: grid; place-content: center; text-align: center; }
+h1 { color: var(--glass-gold); font-size: clamp(2.5rem, 8vw, 6rem); margin: 0; }

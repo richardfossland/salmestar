@@ -1,0 +1,8 @@
+{
+  "name": "@salmestar/protocol",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": { "typecheck": "tsc -p ." }
+}

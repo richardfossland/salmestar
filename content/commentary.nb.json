@@ -1,0 +1,13 @@
+{
+  "_kommentar": "Replikker per hendelse. Én velges tilfeldig, uten gjentakelse i samme sang.",
+  "songStart": [],
+  "combo5": [],
+  "combo10": ["Selv kirkeklokkene ringer for deg nå."],
+  "combo20": [],
+  "threeMisses": ["Organisten har lagt seg ned på gulvet."],
+  "goldenHit": ["HALLELUJA! Noen hentet ut glorien."],
+  "perfectLine": [],
+  "silence": ["Dette er ikke stille bønn. Syng!"],
+  "leadChange": ["Fra kirkekaffe-kaos til forsangerplass på én linje."],
+  "songEnd": []
+}

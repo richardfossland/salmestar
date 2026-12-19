@@ -1,0 +1,20 @@
+{
+  "name": "salmestar",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.28.11",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "pnpm -r --if-present build",
+    "tauri": "tauri",
+    "test": "vitest run",
+    "typecheck": "pnpm -r typecheck",
+    "gen:protocol": "cargo test -p salmestar-protocol"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  }
+}

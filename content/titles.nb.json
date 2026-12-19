@@ -1,0 +1,13 @@
+{
+  "_kommentar": "Titler etter poeng. min er inkludert. Rediger fritt.",
+  "titles": [
+    { "min": 0, "title": "Kirkerotte" },
+    { "min": 2000, "title": "Kaffekoker på kirkekaffen" },
+    { "min": 4000, "title": "Klokker" },
+    { "min": 5500, "title": "Korist" },
+    { "min": 7000, "title": "Forsanger" },
+    { "min": 8000, "title": "Kantor" },
+    { "min": 9000, "title": "Hillsong-legende" },
+    { "min": 9600, "title": "Erkeengel" }
+  ]
+}
