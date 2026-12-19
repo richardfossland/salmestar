@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SalmeStar – mikrofontest</title>
+<style>
+  :root { color-scheme: dark; --bg:#14121f; --card:#221e36; --fg:#f4efe2; --dim:#a9a3bd; --gold:#f2c14e; --ok:#5fd38d; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:max(12px, env(safe-area-inset-top)) 14px 40px; background:var(--bg); color:var(--fg); font:16px/1.4 -apple-system, system-ui, sans-serif; }
+  h1 { font-size:20px; margin:4px 0 12px; }
+  .card { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  label.opt { flex:1 1 140px; border:2px solid #3a3459; border-radius:10px; padding:10px; cursor:pointer; }
+  label.opt:has(input:checked) { border-color:var(--gold); background:#2c2748; }
+  label.opt small { display:block; color:var(--dim); }
+  button { font:inherit; font-weight:600; padding:12px 16px; border-radius:10px; border:0; background:var(--gold); color:#2a2000; }
+  button.sec { background:#3a3459; color:var(--fg); }
+  button:disabled { opacity:.4; }
+  #note { font-size:56px; font-weight:700; text-align:center; letter-spacing:1px; min-height:1.2em; }
+  #cents { text-align:center; color:var(--dim); min-height:1.4em; }
+  .bar { height:14px; background:#3a3459; border-radius:7px; overflow:hidden; margin-top:8px; }
+  .bar > i { display:block; height:100%; width:0; background:var(--ok); transition:width .05s; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  td { padding:3px 0; } td:last-child { text-align:right; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  #status { font-weight:700; }
+  #err { display:none; background:#4a1d27; border:1px solid var(--bad); border-radius:10px; padding:10px; margin-top:10px; white-space:pre-wrap; }
+  textarea { width:100%; height:200px; background:#0e0c18; color:#cfe8d5; border:0; border-radius:10px; font:12px/1.35 ui-monospace, Menlo, monospace; padding:8px; }
+  .dim { color:var(--dim); font-size:14px; }
+</style>
+</head>
+<body>
+<h1>SalmeStar – mikrofontest</h1>
+
+<div class="card">
+  <div class="dim" style="margin-bottom:6px">1. Velg transport</div>
+  <div class="row">
+    <label class="opt"><input type="radio" name="tr" value="wss" checked> <b>(a) wss://</b><small>WebSocket</small></label>
+    <label class="opt"><input type="radio" name="tr" value="post"> <b>(b) fetch + SSE</b><small>POST opp, Server-Sent Events ned</small></label>
+  </div>
+  <div class="dim" style="margin:10px 0 6px">2. Velg lydkilde</div>
+  <div class="row">
+    <label class="opt"><input type="radio" name="src" value="mic" checked> <b>Mikrofon</b><small>syng eller nynn</small></label>
+    <label class="opt"><input type="radio" name="src" value="synth"> <b>Syntetisk tone</b><small>uten mikrofon, tester bare transporten</small></label>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button id="start">Start</button>
+    <button id="stop" class="sec" disabled>Stopp</button>
+  </div>
+  <div id="err"></div>
+</div>
+
+<div class="card">
+  <div id="note">–</div>
+  <div id="cents">&nbsp;</div>
+  <div class="bar"><i id="vol"></i></div>
+  <div class="dim" style="margin-top:6px">Volum <span id="rmsText">–</span> · klarhet <span id="clarText">–</span></div>
+</div>
+
+<div class="card">
+  <table>
+    <tr><td>Status</td><td id="status">ikke startet</td></tr>
+    <tr><td>Transport</td><td id="trName">–</td></tr>
+    <tr><td>Rundtur ping/pong (median av 10)</td><td id="rtt">–</td></tr>
+    <tr><td>Klokkeforskjell mobil → vert</td><td id="offset">–</td></tr>
+    <tr><td>Pakker sendt / kvittert</td><td id="counts">0 / 0</td></tr>
+    <tr><td>Enveis mobil → vert, nyeste frame i siste pakke</td><td id="lat1">–</td></tr>
+    <tr><td>Enveis, snitt per frame (siste 50 pakker)</td><td id="latMean">–</td></tr>
+    <tr><td>Enveis, maks (siste 50 pakker)</td><td id="latMax">–</td></tr>
+    <tr><td>Rundtur per pakke (send → kvittering)</td><td id="pktRtt">–</td></tr>
+    <tr><td>Lydkort-samplerate</td><td id="sr">–</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <div class="row" style="justify-content:space-between"><b>Logg</b>
+    <span><button class="sec" id="copy">Kopier</button></span></div>
+  <textarea id="log" readonly></textarea>
+  <div class="dim">Feil sendes også til terminalen på verten. Hvis det ikke virker: ta bilde av denne siden og rapporter enhet, nett og transport.</div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
