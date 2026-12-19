@@ -2,7 +2,8 @@
 // `pkg/pitch-worklet.js` av `build.sh` (én fil, ingen import, virker i Chrome og Safari).
 //
 // WASM-modulen kommer ferdig kompilert som `WebAssembly.Module` i `processorOptions.module`
-// (en AudioWorklet kan ikke `fetch`e), og instansieres synkront her.
+// (en AudioWorklet kan ikke `fetch`e), og instansieres synkront her. Reserve: `processorOptions.bytes`
+// (ArrayBuffer) kompileres synkront her.
 //
 // Hver måling sendes til hovedtråden som
 //   { midi: number | null, hz, clarity, rms, centerTime }
@@ -12,8 +13,9 @@
 class SalmeStarPitchProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
-    const module = options && options.processorOptions && options.processorOptions.module;
-    wasm_bindgen.initSync({ module });
+    const o = (options && options.processorOptions) || {};
+    // Helst ferdig kompilert modul; ellers rå bytes (reserve hvis nettleseren ikke kan klone modulen).
+    wasm_bindgen.initSync({ module: o.module || o.bytes });
     this.stream = new wasm_bindgen.PitchStream(sampleRate);
     this.halfWindowSec = this.stream.half_window() / sampleRate;
     this.port.onmessage = (e) => {

@@ -8,12 +8,17 @@ export interface PitchNodeUrls {
   wasmUrl: string;
 }
 
-/** Kompilerer WASM-modulen på hovedtråden (kan deles mellom flere noder). */
-export async function compilePitchWasm(wasmUrl: string): Promise<WebAssembly.Module> {
+/** Henter WASM-bytes. */
+export async function fetchPitchWasm(wasmUrl: string): Promise<ArrayBuffer> {
   const res = await fetch(wasmUrl);
   if (!res.ok) throw new Error(`Kunne ikke laste ${wasmUrl}: ${res.status}`);
+  return await res.arrayBuffer();
+}
+
+/** Kompilerer WASM-modulen på hovedtråden (kan deles mellom flere noder). */
+export async function compilePitchWasm(wasmUrl: string): Promise<WebAssembly.Module> {
   // `compile` av bytes fungerer overalt (compileStreaming krever riktig MIME-type og finnes ikke i alle).
-  return await WebAssembly.compile(await res.arrayBuffer());
+  return await WebAssembly.compile(await fetchPitchWasm(wasmUrl));
 }
 
 /**
@@ -30,33 +35,65 @@ export class PitchNode {
   /** Kalles for hver rå måling (før stempling). */
   onRaw: ((raw: RawPitch) => void) | null = null;
 
-  static async create(
-    ctx: AudioContext,
-    urls: PitchNodeUrls,
-    module?: WebAssembly.Module,
-  ): Promise<PitchNode> {
+  /**
+   * Prøver først å sende ferdig kompilert `WebAssembly.Module` til workleten, og om nettleseren ikke
+   * kan klone den dit (eller workleten feiler), sendes rå bytes som kompileres i workleten.
+   * `mode` i resultatet sier hva som virket.
+   */
+  static async create(ctx: AudioContext, urls: PitchNodeUrls, module?: WebAssembly.Module): Promise<PitchNode> {
     await ctx.audioWorklet.addModule(urls.workletUrl);
-    const mod = module ?? (await compilePitchWasm(urls.wasmUrl));
+    const bytes = await fetchPitchWasm(urls.wasmUrl);
+    const mod = module ?? (await WebAssembly.compile(bytes));
+    let lastError: unknown;
+    for (const mode of ["module", "bytes"] as const) {
+      try {
+        return await PitchNode.start(ctx, mode === "module" ? { module: mod } : { bytes }, mode);
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError;
+  }
+
+  /** Hvordan WASM kom til workleten: `module` (ferdig kompilert) eller `bytes` (reserve). */
+  mode: "module" | "bytes" = "module";
+
+  private static async start(
+    ctx: AudioContext,
+    processorOptions: { module: WebAssembly.Module } | { bytes: ArrayBuffer },
+    mode: "module" | "bytes",
+  ): Promise<PitchNode> {
     const node = new AudioWorkletNode(ctx, "salmestar-pitch", {
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],
-      processorOptions: { module: mod },
+      processorOptions,
     });
     // Noen nettlesere kjører bare noder som er koblet til utgangen. Null forsterkning, så ingenting høres.
     const sink = ctx.createGain();
     sink.gain.value = 0;
     node.connect(sink).connect(ctx.destination);
     const self = new PitchNode(node, sink);
-    await new Promise<void>((resolve, reject) => {
-      node.port.onmessage = (e: MessageEvent) => {
-        if (e.data?.type === "ready") {
-          node.port.onmessage = (ev: MessageEvent) => self.handle(ev.data);
-          resolve();
-        }
-      };
-      node.onprocessorerror = () => reject(new Error("Tonehøyde-workleten feilet"));
-    });
+    self.mode = mode;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Workleten svarte ikke")), 3000);
+        node.port.onmessage = (e: MessageEvent) => {
+          if (e.data?.type === "ready") {
+            clearTimeout(timer);
+            node.port.onmessage = (ev: MessageEvent) => self.handle(ev.data);
+            resolve();
+          }
+        };
+        node.onprocessorerror = () => {
+          clearTimeout(timer);
+          reject(new Error("Tonehøyde-workleten feilet"));
+        };
+      });
+    } catch (e) {
+      self.close();
+      throw e;
+    }
     return self;
   }
 

@@ -108,7 +108,7 @@ $("init").onclick = async () => {
     };
     pitch = await PitchNode.create(ctx, { workletUrl, wasmUrl });
     pitch.attach("demo", clock, onFrame);
-    log(`klar: ${ctx.sampleRate} Hz, sang ${buf.duration.toFixed(2)} s, tilstand ${ctx.state}`);
+    log(`klar (wasm via ${pitch.mode}): ${ctx.sampleRate} Hz, sang ${buf.duration.toFixed(2)} s, tilstand ${ctx.state}`);
     setStatus("Klar.");
     for (const id of ["play", "stop", "mic", "tone"]) $<HTMLButtonElement>(id).disabled = false;
     requestAnimationFrame(tick);
@@ -116,6 +116,31 @@ $("init").onclick = async () => {
     setStatus(`Feil: ${(e as Error).message}`);
     log(String((e as Error).stack ?? e));
   }
+};
+
+$("all").onclick = async () => {
+  if (!ctx) $("init").click();
+  while ($<HTMLButtonElement>("play").disabled) await new Promise((r) => setTimeout(r, 100));
+  $("tone").click();
+  $("play").click();
+  const t0 = performance.now();
+  await new Promise<void>((r) => {
+    const prev = player.onEnded;
+    player.onEnded = () => {
+      player.onEnded = prev;
+      prev?.();
+      r();
+    };
+  });
+  const toneFrames = frames.filter((f) => f.midi !== null);
+  const midis = toneFrames.map((f) => f.midi as number).sort((a, b) => a - b);
+  const median = midis[Math.floor(midis.length / 2)];
+  log(
+    `SELVTEST ${((performance.now() - t0) / 1000).toFixed(1)} s: ${toneFrames.length}/${frames.length} frames med tone, median MIDI ${median?.toFixed(2)} (ventet 69), ` +
+      `klokkeavvik ${stats.minDrift.toFixed(2)}..${stats.maxDrift.toFixed(2)} ms, jitter ${Math.sqrt(stats.m2 / Math.max(1, stats.n - 1)).toFixed(3)} ms, bakover ${stats.backwards}, ` +
+      `getOutputTimestamp ${source.fallback ? "NEI" : "ja"}, UA ${navigator.userAgent}`,
+  );
+  $("toneoff").click();
 };
 
 $("play").onclick = async () => {
