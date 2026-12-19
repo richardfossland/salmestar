@@ -4,6 +4,8 @@
 //! - `clock`   vertstid, cpal-tidsstempler → vertstid, og sangklokka (`SongClock`)
 //! - `player`  `Renderer` fyller utgangsbufferet og publiserer klokka
 //! - `pitch`   2048-vindu / 20 ms hopp / `PitchDetector` → tonehøyderammer
+//! - `format`  sampleformater (f32, i16, u16, i32, f64) til og fra f32 i callbackene
+//! - `output`  lydutgangen og oppsynet som oppdager at den forsvinner
 //! - `input`   enheter, kanalvalg og `PitchFrame`-er med `t` i sangklokka
 //! - `ticker`  `HostEvent::Tick` ca. 60 ganger i sekundet
 //! - `engine`  `AudioEngine`, håndtaket resten av appen bruker
@@ -19,7 +21,9 @@
 pub mod clock;
 pub mod decode;
 pub mod engine;
+pub mod format;
 pub mod input;
+pub mod output;
 pub mod pitch;
 pub mod player;
 pub mod ticker;

@@ -123,3 +123,43 @@ fn the_pitch_tracker_does_not_allocate_after_construction() {
     assert!(n > 100);
     assert_eq!(a, 0, "analysen allokerte");
 }
+
+#[test]
+fn the_converting_callbacks_neither_allocate_nor_free() {
+    use super::format::{process_input, render_into};
+    let mut rig = Rig::new(SR);
+    rig.song_tx.send(sine_song(440.0, 3.0, 44_100)).unwrap();
+    rig.controls.set_playing(true);
+    let mut scratch = vec![0.0f32; super::format::SCRATCH_SAMPLES];
+    let mut out = vec![0i16; BLOCK * 2];
+    let mut inp = rig_in();
+    let data = vec![1000i16; 512];
+    let mut tap_scratch = vec![0.0f32; super::format::SCRATCH_SAMPLES];
+    let timing = |k: u64| BlockTiming {
+        callback_ns: 1_000_000_000_000 + k * 5_333_333,
+        playback_ns: 1_000_000_000_000 + k * 5_333_333 + 15_000_000,
+        host_now_ns: 4_000_000_000 + k * 5_333_333,
+    };
+    render_into::<i16>(&mut rig.renderer, &mut scratch, &mut out, timing(0)); // varm opp
+    process_input(&mut inp.cb, &mut tap_scratch, &data, InputTiming { callback_ns: 0, capture_ns: 0, host_now_ns: 0 });
+    let (a, f) = counted(|| {
+        for k in 1..200u64 {
+            render_into::<i16>(&mut rig.renderer, &mut scratch, &mut out, timing(k));
+            let ns = k * 10_000_000;
+            process_input(&mut inp.cb, &mut tap_scratch, &data, InputTiming { callback_ns: ns, capture_ns: ns, host_now_ns: ns });
+        }
+    });
+    assert_eq!((a, f), (0, 0));
+}
+
+/// Inngangsrigg med én mikrofon på kanal 1.
+fn rig_in() -> super::input::tests::MicRig {
+    let r = rig(1);
+    let clock = Arc::new(SongClock::default());
+    clock.publish(ClockPoint { host_ns: 0, song_ms: 0.0, running: true });
+    let (frames_tx, _rx) = bounded(4);
+    let (tap, handle) = spawn_mic("z", 0, SR, clock, frames_tx);
+    std::mem::forget(handle); // tråden dør med testprosessen
+    r.join_tx.send(tap).unwrap();
+    r
+}

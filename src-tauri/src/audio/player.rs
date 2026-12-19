@@ -32,11 +32,26 @@ impl Song {
 /// Verdi i `seek_ms` som betyr «ingen søk bestilt».
 const NO_SEEK: u64 = u64::MAX;
 
-/// Varsler fra lydtråden. Sendes med `try_send`, så de aldri blokkerer.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Hvilken side av lyden en enhetshendelse gjelder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceKind {
+    Input,
+    Output,
+}
+
+/// Varsler fra lyden. `SongEnded` sendes fra lydtråden med `try_send` (aldri blokkerende);
+/// enhetshendelsene kommer fra kontrolltråden.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum AudioEvent {
     /// Sangen spilte ut til slutten.
     SongEnded,
+    /// En enhet forsvant eller sluttet å levere (HDMI slått av, USB trukket ut). Klokka står
+    /// stille og avspillingen er satt på pause. `detail` er norsk tekst om hva som skjedde.
+    DeviceLost { kind: DeviceKind, device: String, detail: String },
+    /// Enheten (eller standardenheten) er åpnet igjen.
+    DeviceRestored { kind: DeviceKind, device: String },
 }
 
 /// Det kommandotråden styrer og lydtråden leser.
@@ -72,6 +87,11 @@ impl Controls {
         self.ended.load(Ordering::Acquire)
     }
 
+    /// Brukes når en sang som allerede er spilt ut flyttes til ny utgang.
+    pub fn mark_ended(&self) {
+        self.ended.store(true, Ordering::Release);
+    }
+
     /// Nullstill «ferdig»-flagget (ny sang).
     pub fn clear_ended(&self) {
         self.ended.store(false, Ordering::Release);
@@ -100,9 +120,14 @@ pub struct Renderer {
     map: StreamHostMap,
     controls: Arc<Controls>,
     clock: Arc<SongClock>,
+    /// Kanalene under er bare koblet til tråder som aldri parkerer på dem (de poller med
+    /// `try_recv`), så `try_send`/`try_recv` her går uten lås og uten å vekke noen.
     song_rx: Receiver<Arc<Song>>,
     retire_tx: Sender<Arc<Song>>,
     events_tx: Sender<AudioEvent>,
+    /// En sang som skulle leveres tilbake mens retire-kanalen var full. Beholdes (og leveres
+    /// senere) i stedet for å slippes i lydtråden.
+    stash: Option<Arc<Song>>,
 }
 
 impl Renderer {
@@ -127,7 +152,16 @@ impl Renderer {
             song_rx,
             retire_tx,
             events_tx,
+            stash: None,
         }
+    }
+
+    pub fn out_rate(&self) -> u32 {
+        self.out_rate
+    }
+
+    pub fn out_channels(&self) -> usize {
+        self.out_channels
     }
 
     /// Fyller `out` (interleaved, `out_channels` kanaler) og publiserer klokka.
@@ -137,12 +171,23 @@ impl Renderer {
         self.map.observe(timing.callback_ns, timing.host_now_ns);
         let audible_ns = self.map.to_host_ns(timing.playback_ns);
 
-        if let Ok(song) = self.song_rx.try_recv() {
-            if let Some(old) = self.song.replace(song) {
-                let _ = self.retire_tx.try_send(old);
+        // Lever tilbake en sang som ble stående igjen forrige gang.
+        if let Some(old) = self.stash.take() {
+            if let Err(e) = self.retire_tx.try_send(old) {
+                self.stash = Some(e.into_inner());
             }
-            self.pos = 0.0;
-            self.gain = 0.0;
+        }
+        // Ta ikke imot en ny sang før den forrige er levert, så en sang aldri må slippes her.
+        if self.stash.is_none() {
+            if let Ok(song) = self.song_rx.try_recv() {
+                if let Some(old) = self.song.replace(song) {
+                    if let Err(e) = self.retire_tx.try_send(old) {
+                        self.stash = Some(e.into_inner());
+                    }
+                }
+                self.pos = 0.0;
+                self.gain = 0.0;
+            }
         }
 
         let seek = self.controls.seek_ms.swap(NO_SEEK, Ordering::AcqRel);
@@ -204,6 +249,7 @@ impl Renderer {
         if ended_now {
             self.controls.playing.store(false, Ordering::Release);
             self.controls.ended.store(true, Ordering::Release);
+            // SongEnded eier ingen heap, så en full kanal frigjør ingenting her.
             let _ = self.events_tx.try_send(AudioEvent::SongEnded);
             if let Some(song) = &self.song {
                 self.pos = song.audio.frames() as f64;
@@ -480,6 +526,36 @@ pub mod tests {
         let retired = rig.retire_rx.try_recv().expect("gammel sang skal komme tilbake");
         assert!(Arc::ptr_eq(&retired, &first));
         assert_eq!(rig.clock.read().song_ms, 0.0);
+    }
+
+    #[test]
+    fn a_full_retire_channel_never_makes_the_audio_thread_drop_a_song() {
+        let controls = Arc::new(Controls::default());
+        let clock = Arc::new(SongClock::default());
+        let (song_tx, song_rx) = bounded(4);
+        let (retire_tx, retire_rx) = bounded(1); // plass til bare én
+        let (events_tx, _e) = bounded(1);
+        let mut r = Renderer::new(SR, 2, controls, clock, song_rx.clone(), retire_tx, events_tx);
+        let timing = BlockTiming { callback_ns: 0, playback_ns: 0, host_now_ns: 0 };
+        let mut buf = vec![0.0f32; 128];
+        let songs: Vec<Arc<Song>> = (0..4).map(|i| sine_song(200.0 + i as f32, 0.1, SR)).collect();
+        let weak: Vec<_> = songs.iter().map(Arc::downgrade).collect();
+        for s in songs {
+            song_tx.send(s).unwrap(); // eneste sterke referanser er nå i køen
+        }
+        r.render(&mut buf, timing); // A inn
+        r.render(&mut buf, timing); // B inn, A ut til retire (plassen fylt)
+        r.render(&mut buf, timing); // C inn, B får ikke plass: blir i stash
+        assert!(weak[1].upgrade().is_some(), "B er ikke droppet i lydtråden");
+        r.render(&mut buf, timing); // stash fortsatt full: D tas ikke imot
+        assert_eq!(song_rx.len(), 1, "D venter i køen");
+        assert!(weak[1].upgrade().is_some());
+        // Kontrolltråden tømmer retire-kanalen; neste buffer leverer B og tar imot D.
+        let a = retire_rx.try_recv().unwrap();
+        assert!(Arc::ptr_eq(&a, &weak[0].upgrade().unwrap()));
+        r.render(&mut buf, timing);
+        assert_eq!(retire_rx.try_recv().map(|b| Arc::ptr_eq(&b, &weak[1].upgrade().unwrap())), Ok(true));
+        assert_eq!(song_rx.len(), 0, "D er tatt imot");
     }
 
     #[test]

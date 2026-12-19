@@ -10,6 +10,10 @@ use super::clock::now_ns;
 use super::decode::decode_file;
 use super::engine::{AudioEngine, NULL_AUDIO_ENV};
 use super::input::tests::rig;
+use super::input::CpalSource;
+use super::output::{OpenedOutput, OutputSource};
+use super::player::{DeviceKind, NullDriver, Renderer, NULL_RATE};
+use std::sync::atomic::{AtomicBool, Ordering};
 use super::input::{spawn_mic, InputTiming};
 use super::player::tests::{Rig, BLOCK, SR};
 use super::player::{AudioEvent, Song};
@@ -109,10 +113,11 @@ fn a_file_plays_from_the_commands_and_ticks_arrive_evenly() {
     assert_eq!(info.sample_rate, 44_100);
     assert!((info.duration_ms - 10_000.0).abs() < 1.0);
 
-    // Lastet, men ikke spilt: ingen løpende Tick-er.
-    std::thread::sleep(Duration::from_millis(150));
+    // Lastet, men ikke spilt: bare frosne Tick-er (posisjon 0), hvert 100. ms, ikke 60 i sekundet.
+    std::thread::sleep(Duration::from_millis(250));
     let before = ticks.lock().unwrap().len();
-    assert!(before <= 1, "{before} tick uten avspilling");
+    assert!(before <= 4, "{before} tick uten avspilling");
+    assert!(ticks.lock().unwrap().iter().all(|t| t.1 == 0.0));
 
     engine.play().unwrap();
     let t_play = Instant::now();
@@ -191,6 +196,111 @@ fn seek_is_clamped_and_bad_input_is_rejected() {
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(engine.status().position_ms, 0.0);
     assert!(engine.seek(f64::NAN).is_err());
+}
+
+/// Lydutgang som kan «trekkes ut»: en nulldriver som render på ekte, men med `dead` og `refuse`
+/// styrt av testen.
+#[derive(Clone, Default)]
+struct PullableOutput {
+    refuse: Arc<AtomicBool>,
+    dead: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+}
+
+impl OutputSource for PullableOutput {
+    fn open(&mut self, make: &dyn Fn(u32, usize) -> Renderer) -> anyhow::Result<OpenedOutput> {
+        if self.refuse.load(Ordering::Relaxed) {
+            anyhow::bail!("Fant ingen lydutgang");
+        }
+        let dead = Arc::new(AtomicBool::new(false));
+        *self.dead.lock().unwrap() = Some(Arc::clone(&dead));
+        Ok(OpenedOutput {
+            guard: Box::new(NullDriver::start(make(NULL_RATE, 2))),
+            name: "Samsung TV (HDMI)".into(),
+            sample_rate: NULL_RATE,
+            dead,
+        })
+    }
+}
+
+/// Når HDMI-TV-en slås av: klokka og Tick-ene fryser, avspillingen settes på pause, `DeviceLost`
+/// sendes, og når utgangen kommer tilbake fortsetter sangen fra samme sted (uten å spille av seg selv).
+#[test]
+fn losing_the_output_freezes_everything_and_regaining_it_resumes_from_the_same_spot() {
+    let out = PullableOutput::default();
+    let ticks: TickLog = Arc::default();
+    let sink_ticks = Arc::clone(&ticks);
+    let engine = AudioEngine::with_sources(
+        Arc::new(move |e| {
+            if let HostEvent::Tick { song_ms } = e {
+                sink_ticks.lock().unwrap().push((Instant::now(), song_ms));
+            }
+        }),
+        Box::new(out.clone()),
+        Box::new(CpalSource),
+    )
+    .unwrap();
+    let events = engine.events();
+    engine.load_song(&temp_wav("tv.wav", 440.0, 20.0, 44_100, 2)).unwrap();
+    engine.play().unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    let before = engine.status();
+    assert!(before.playing && before.output_error.is_none());
+    assert!(before.position_ms > 400.0);
+
+    // TV-en slås av: feil i strømmen, og enheten er borte når vi prøver igjen.
+    out.refuse.store(true, Ordering::Relaxed);
+    out.dead.lock().unwrap().as_ref().unwrap().store(true, Ordering::Relaxed);
+    let lost = events.recv_timeout(Duration::from_secs(2)).expect("DeviceLost");
+    let AudioEvent::DeviceLost { kind, device, detail } = lost else { panic!("{lost:?}") };
+    assert_eq!((kind, device.as_str()), (DeviceKind::Output, "Samsung TV (HDMI)"));
+    assert!(detail.contains("borte"), "{detail}");
+
+    let frozen = engine.status();
+    assert!(!frozen.playing, "pauset");
+    assert!(frozen.output_error.is_some());
+    assert!(frozen.position_ms >= before.position_ms - 5.0 && frozen.position_ms < before.position_ms + 300.0);
+    assert!(engine.play().unwrap_err().to_string().contains("Lydutgangen mangler"));
+    assert!(!engine.clock().is_running());
+
+    // Klokka står: posisjonen er den samme om en halv sekund, og Tick-ene gjentar den.
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(engine.status().position_ms, frozen.position_ms);
+    let tail: Vec<f64> = ticks.lock().unwrap().iter().rev().take(4).map(|t| t.1).collect();
+    assert!(tail.iter().all(|p| *p == frozen.position_ms), "{tail:?} vs {}", frozen.position_ms);
+    assert!(events.try_recv().is_err(), "ingen nye DeviceLost mens vi venter");
+
+    // TV-en slås på igjen.
+    out.refuse.store(false, Ordering::Relaxed);
+    let back = events.recv_timeout(Duration::from_secs(3)).expect("DeviceRestored");
+    assert_eq!(back, AudioEvent::DeviceRestored { kind: DeviceKind::Output, device: "Samsung TV (HDMI)".into() });
+    std::thread::sleep(Duration::from_millis(200));
+    let s = engine.status();
+    assert!(s.output_error.is_none());
+    assert!(!s.playing, "spiller ikke av seg selv");
+    assert!((s.position_ms - frozen.position_ms).abs() < 1.0, "{} vs {}", s.position_ms, frozen.position_ms);
+    engine.play().unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    let p = engine.status().position_ms;
+    assert!(p > frozen.position_ms + 300.0 && p < frozen.position_ms + 600.0, "{p}");
+}
+
+/// Uten lydutgang ved oppstart: motoren starter, sier hvorfor, og tar utgangen i bruk når den kommer.
+#[test]
+fn a_missing_output_at_startup_is_reported_not_silently_replaced_by_a_fake_one() {
+    let out = PullableOutput::default();
+    out.refuse.store(true, Ordering::Relaxed);
+    let engine = AudioEngine::with_sources(Arc::new(|_| {}), Box::new(out.clone()), Box::new(CpalSource)).unwrap();
+    let st = engine.status();
+    assert_eq!(st.output_error.as_deref(), Some("Fant ingen lydutgang"));
+    engine.load_song(&temp_wav("uten.wav", 440.0, 5.0, 48_000, 1)).unwrap();
+    assert!(engine.play().is_err());
+    assert!(matches!(engine.events().try_recv(), Ok(AudioEvent::DeviceLost { kind: DeviceKind::Output, .. })));
+    out.refuse.store(false, Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(1_300));
+    assert!(engine.status().output_error.is_none());
+    engine.play().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(engine.status().position_ms > 100.0);
 }
 
 /// Hele kjeden uten maskinvare. En 440 Hz sinusfil dekodes, spilles av `Renderer` (44,1 kHz-fil

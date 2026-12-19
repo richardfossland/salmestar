@@ -3,15 +3,21 @@
 //! cpal-strømmer kan ikke flyttes mellom tråder (`cpal::Stream` er `!Send`), så en egen
 //! kontrolltråd eier utgangsstrømmen og alle inngangsstrømmer. Alt annet snakker med lydtråden
 //! gjennom atomics og kanaler (se `player.rs`), og med kontrolltråden gjennom [`Cmd`].
+//!
+//! Kontrolltråden våkner minst hvert 25. ms. Hver gang:
+//! - tar den imot kommandoer (åpne/lukke mikrofon),
+//! - frigjør det lydtråden leverer tilbake (gamle sanger, ferdige mikrofoner),
+//! - sender videre `SongEnded` fra lydtråden til de som lytter på [`AudioEngine::events`],
+//! - og passer på enhetene (`OutputSupervisor`, `InputManager::supervise`), se `output.rs`.
 
 use super::clock::{now_ns, SongClock};
 use super::decode;
-use super::input::{InputDeviceInfo, InputManager};
-use super::player::{AudioEvent, BlockTiming, Controls, NullDriver, Renderer, Song, NULL_RATE};
+use super::input::{CpalSource, DeviceSource, InputDeviceInfo, InputManager};
+use super::output::{CpalOutput, NullOutput, OutputSource, OutputStatus, OutputSupervisor, RendererFactory};
+use super::player::{AudioEvent, Controls, Renderer, Song};
 use super::ticker::{spawn_ticker, EventSink};
 use anyhow::{anyhow, bail, Context, Result};
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
+use crossbeam_channel::{bounded, unbounded, Receiver, Sender, TrySendError};
 use salmestar_protocol::PitchFrame;
 use serde::Serialize;
 use std::path::Path;
@@ -23,6 +29,9 @@ use std::time::Duration;
 /// Settes `SALMESTAR_NULL_AUDIO=1`, åpnes ingen lydutgang. Klokka går i sanntid likevel.
 /// Brukes av tester og på maskiner uten lydkort.
 pub const NULL_AUDIO_ENV: &str = "SALMESTAR_NULL_AUDIO";
+
+/// Hvor ofte kontrolltråden ser etter ting.
+const CONTROL_PERIOD: Duration = Duration::from_millis(25);
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +52,8 @@ pub struct AudioStatus {
     /// Navnet på utgangsenheten, eller «ingen lydutgang».
     pub output: String,
     pub output_sample_rate: u32,
+    /// `Some` (norsk tekst) så lenge lydutgangen mangler. Klokka står da stille.
+    pub output_error: Option<String>,
     pub song: Option<SongInfo>,
 }
 
@@ -52,53 +63,76 @@ enum Cmd {
     Shutdown,
 }
 
-struct OutputInfo {
-    name: String,
-    sample_rate: u32,
-}
-
 pub struct AudioEngine {
     cmd_tx: Sender<Cmd>,
     controls: Arc<Controls>,
     clock: Arc<SongClock>,
     song_tx: Sender<Arc<Song>>,
+    /// Bare til å kaste en gammel sang som står i veien når køen er full.
+    song_rx: Receiver<Arc<Song>>,
     frames_rx: Receiver<PitchFrame>,
     events_rx: Receiver<AudioEvent>,
     song: Mutex<Option<SongInfo>>,
+    current_song: Arc<Mutex<Option<Arc<Song>>>>,
     duration_bits: Arc<AtomicU64>,
-    output: OutputInfo,
+    output: Arc<Mutex<OutputStatus>>,
     stop: Arc<AtomicBool>,
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl AudioEngine {
     /// Starter lydutgang, kontrolltråd og tick-tråd. `sink` får alle `HostEvent`-er (Tick).
+    /// Mangler lydutgangen, starter motoren likevel: `status().output_error` sier hvorfor, en
+    /// `DeviceLost` ligger i `events()`, og utgangen åpnes av seg selv når den dukker opp.
     pub fn new(sink: EventSink) -> Result<Self> {
+        let want_null = std::env::var(NULL_AUDIO_ENV).is_ok_and(|v| !v.is_empty() && v != "0");
+        let output: Box<dyn OutputSource> = if want_null { Box::new(NullOutput) } else { Box::new(CpalOutput) };
+        Self::with_sources(sink, output, Box::new(CpalSource))
+    }
+
+    /// Som [`AudioEngine::new`], men med egne kilder for enheter (tester).
+    pub fn with_sources(
+        sink: EventSink,
+        output_source: Box<dyn OutputSource>,
+        input_source: Box<dyn DeviceSource>,
+    ) -> Result<Self> {
         let _ = now_ns(); // fest tidsbasen før noe annet
         let controls = Arc::new(Controls::default());
         let clock = Arc::new(SongClock::default());
         let (song_tx, song_rx) = bounded::<Arc<Song>>(4);
         let (retire_tx, retire_rx) = bounded::<Arc<Song>>(8);
-        let (events_tx, events_rx) = bounded::<AudioEvent>(16);
+        let (render_events_tx, render_events_rx) = bounded::<AudioEvent>(16);
+        let (events_tx, events_rx) = bounded::<AudioEvent>(64);
         let (frames_tx, frames_rx) = bounded::<PitchFrame>(1024);
         let (cmd_tx, cmd_rx) = unbounded::<Cmd>();
-        let (ready_tx, ready_rx) = bounded::<Result<OutputInfo>>(1);
+        let (ready_tx, ready_rx) = bounded::<()>(1);
         let stop = Arc::new(AtomicBool::new(false));
         let duration_bits = Arc::new(AtomicU64::new(0f64.to_bits()));
+        let status = Arc::new(Mutex::new(OutputStatus::starting()));
+        let current_song: Arc<Mutex<Option<Arc<Song>>>> = Arc::default();
 
-        let control = {
-            let controls = Arc::clone(&controls);
-            let clock = Arc::clone(&clock);
-            std::thread::Builder::new()
-                .name("salmestar-audio-control".into())
-                .spawn(move || {
-                    control_main(cmd_rx, ready_tx, controls, clock, song_rx, retire_tx, retire_rx, events_tx, frames_tx)
-                })
-                .context("kunne ikke starte lydtråden")?
+        let parts = ControlParts {
+            cmd_rx,
+            ready_tx,
+            controls: Arc::clone(&controls),
+            clock: Arc::clone(&clock),
+            song_tx: song_tx.clone(),
+            song_rx: song_rx.clone(),
+            retire_tx,
+            retire_rx,
+            render_events_tx,
+            render_events_rx,
+            events_tx,
+            frames_tx,
+            status: Arc::clone(&status),
+            current_song: Arc::clone(&current_song),
+            stop: Arc::clone(&stop),
         };
-        let output = ready_rx
-            .recv()
-            .map_err(|_| anyhow!("Lydtråden stoppet under oppstart"))??;
+        let control = std::thread::Builder::new()
+            .name("salmestar-audio-control".into())
+            .spawn(move || control_main(parts, output_source, input_source))
+            .context("kunne ikke starte lydtråden")?;
+        ready_rx.recv().map_err(|_| anyhow!("Lydtråden stoppet under oppstart"))?;
 
         let ticker = spawn_ticker(Arc::clone(&clock), Arc::clone(&duration_bits), Arc::clone(&stop), sink);
         Ok(Self {
@@ -106,11 +140,13 @@ impl AudioEngine {
             controls,
             clock,
             song_tx,
+            song_rx,
             frames_rx,
             events_rx,
             song: Mutex::new(None),
+            current_song,
             duration_bits,
-            output,
+            output: status,
             stop,
             threads: Mutex::new(vec![control, ticker]),
         })
@@ -122,7 +158,8 @@ impl AudioEngine {
         self.frames_rx.clone()
     }
 
-    /// Varsler fra lydtråden (sangslutt).
+    /// Varsler: sangslutt og enheter som forsvinner/kommer tilbake. Flere mottakere deler
+    /// meldingene (hver melding går til én av dem), så koble til én.
     pub fn events(&self) -> Receiver<AudioEvent> {
         self.events_rx.clone()
     }
@@ -143,9 +180,19 @@ impl AudioEngine {
         let song = Arc::new(Song { audio, path: info.path.clone() });
         self.controls.set_playing(false);
         self.controls.clear_ended();
-        self.song_tx
-            .send_timeout(song, Duration::from_secs(2))
-            .map_err(|_| anyhow!("Lydtråden tok ikke imot sangen"))?;
+        *self.current_song.lock().expect("lås") = Some(Arc::clone(&song));
+        // Står lydutgangen uten lyd, hoper sanger seg opp i køen. Da kastes den eldste.
+        let mut pending = song;
+        for _ in 0..8 {
+            match self.song_tx.try_send(pending) {
+                Ok(()) => break,
+                Err(TrySendError::Full(back)) => {
+                    pending = back;
+                    let _ = self.song_rx.try_recv();
+                }
+                Err(TrySendError::Disconnected(_)) => bail!("Lydtråden er stoppet"),
+            }
+        }
         self.duration_bits.store(info.duration_ms.to_bits(), Ordering::Relaxed);
         *self.song.lock().expect("lås") = Some(info.clone());
         Ok(info)
@@ -153,6 +200,9 @@ impl AudioEngine {
 
     pub fn play(&self) -> Result<()> {
         self.require_song()?;
+        if let Some(e) = self.output.lock().expect("lås").error.clone() {
+            bail!("Lydutgangen mangler: {e}");
+        }
         if self.controls.has_ended() {
             self.controls.request_seek(0.0);
         }
@@ -181,14 +231,16 @@ impl AudioEngine {
     pub fn status(&self) -> AudioStatus {
         let song = self.song.lock().expect("lås").clone();
         let duration_ms = song.as_ref().map_or(0.0, |s| s.duration_ms);
+        let out = self.output.lock().expect("lås").clone();
         AudioStatus {
             loaded: song.is_some(),
             playing: self.controls.is_playing(),
             ended: self.controls.has_ended(),
             position_ms: self.clock.song_ms_at(now_ns()).clamp(0.0, duration_ms),
             duration_ms,
-            output: self.output.name.clone(),
-            output_sample_rate: self.output.sample_rate,
+            output: out.name,
+            output_sample_rate: out.sample_rate,
+            output_error: out.error,
             song,
         }
     }
@@ -198,6 +250,7 @@ impl AudioEngine {
     }
 
     /// Åpner `device_id` og setter `player_id` på kanal `channel` (1–N). Tom id = standardmikrofon.
+    /// Forsvinner enheten senere, åpnes den på nytt av seg selv (se `AudioEvent::DeviceLost`).
     pub fn open_input(&self, player_id: &str, device_id: &str, channel: u16) -> Result<()> {
         let (reply, rx) = bounded(1);
         self.cmd_tx
@@ -225,52 +278,63 @@ impl Drop for AudioEngine {
     }
 }
 
-/// Utgangen: enten en cpal-strøm (som må leve så lenge den skal spille) eller nulldriveren.
-enum Output {
-    Cpal(#[allow(dead_code)] cpal::Stream),
-    Null(#[allow(dead_code)] NullDriver),
-}
-
-#[allow(clippy::too_many_arguments)]
-fn control_main(
+struct ControlParts {
     cmd_rx: Receiver<Cmd>,
-    ready_tx: Sender<Result<OutputInfo>>,
+    ready_tx: Sender<()>,
     controls: Arc<Controls>,
     clock: Arc<SongClock>,
+    song_tx: Sender<Arc<Song>>,
     song_rx: Receiver<Arc<Song>>,
     retire_tx: Sender<Arc<Song>>,
     retire_rx: Receiver<Arc<Song>>,
+    /// Lydtråden skriver hit, kontrolltråden poller (parkerer aldri) og sender videre.
+    render_events_tx: Sender<AudioEvent>,
+    render_events_rx: Receiver<AudioEvent>,
     events_tx: Sender<AudioEvent>,
     frames_tx: Sender<PitchFrame>,
-) {
-    let make_renderer = |rate: u32, channels: usize| {
-        Renderer::new(
-            rate,
-            channels,
-            Arc::clone(&controls),
-            Arc::clone(&clock),
-            song_rx.clone(),
-            retire_tx.clone(),
-            events_tx.clone(),
-        )
-    };
+    status: Arc<Mutex<OutputStatus>>,
+    current_song: Arc<Mutex<Option<Arc<Song>>>>,
+    stop: Arc<AtomicBool>,
+}
 
-    let want_null = std::env::var(NULL_AUDIO_ENV).is_ok_and(|v| !v.is_empty() && v != "0");
-    let (_output, info) = match (!want_null).then(|| open_output(&make_renderer)) {
-        Some(Ok((stream, info))) => (Output::Cpal(stream), info),
-        other => {
-            if let Some(Err(e)) = other {
-                eprintln!("[lyd] ingen lydutgang, bruker stille klokke: {e:#}");
-            }
-            let driver = NullDriver::start(make_renderer(NULL_RATE, 2));
-            (Output::Null(driver), OutputInfo { name: "ingen lydutgang".into(), sample_rate: NULL_RATE })
-        }
+fn control_main(p: ControlParts, output_source: Box<dyn OutputSource>, input_source: Box<dyn DeviceSource>) {
+    let make_renderer: RendererFactory = {
+        let (controls, clock) = (Arc::clone(&p.controls), Arc::clone(&p.clock));
+        let (song_rx, retire_tx, events_tx) = (p.song_rx.clone(), p.retire_tx.clone(), p.render_events_tx.clone());
+        Box::new(move |rate, channels| {
+            Renderer::new(
+                rate,
+                channels,
+                Arc::clone(&controls),
+                Arc::clone(&clock),
+                song_rx.clone(),
+                retire_tx.clone(),
+                events_tx.clone(),
+            )
+        })
     };
-    let _ = ready_tx.send(Ok(info));
+    let mut output = OutputSupervisor::new(
+        output_source,
+        make_renderer,
+        Arc::clone(&p.status),
+        Arc::clone(&p.clock),
+        Arc::clone(&p.controls),
+        p.song_tx.clone(),
+        Arc::clone(&p.current_song),
+    );
+    let mut inputs = InputManager::with_source(input_source, Arc::clone(&p.clock), p.frames_tx.clone());
 
-    let mut inputs = InputManager::new(Arc::clone(&clock), frames_tx);
-    loop {
-        match cmd_rx.recv_timeout(Duration::from_millis(100)) {
+    let publish = |e: AudioEvent| {
+        // Full kanal: ingen lytter. Eldre hendelser er mindre viktige enn at vi ikke henger.
+        let _ = p.events_tx.try_send(e);
+    };
+    for e in output.supervise(now_ns()) {
+        publish(e);
+    }
+    let _ = p.ready_tx.send(());
+
+    while !p.stop.load(Ordering::Relaxed) {
+        match p.cmd_rx.recv_timeout(CONTROL_PERIOD) {
             Ok(Cmd::OpenInput { player_id, device_id, channel, reply }) => {
                 let _ = reply.send(inputs.open(&player_id, &device_id, channel));
             }
@@ -280,58 +344,14 @@ fn control_main(
         }
         inputs.reap();
         // Sanger lydtråden har byttet ut slippes her, ikke i callbacken.
-        while retire_rx.try_recv().is_ok() {}
+        while p.retire_rx.try_recv().is_ok() {}
+        while let Ok(e) = p.render_events_rx.try_recv() {
+            publish(e);
+        }
+        let now = now_ns();
+        for e in output.supervise(now).into_iter().chain(inputs.supervise(now)) {
+            publish(e);
+        }
     }
     inputs.close_all();
-}
-
-fn open_output(make_renderer: &dyn Fn(u32, usize) -> Renderer) -> Result<(cpal::Stream, OutputInfo)> {
-    let host = cpal::default_host();
-    let device = host.default_output_device().context("Fant ingen lydutgang")?;
-    let default = device
-        .default_output_config()
-        .map_err(|e| anyhow!("Enheten har ingen utgangskonfigurasjon: {e}"))?;
-    let rate = default.sample_rate();
-    let channels = default.channels();
-    let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "lydutgang".into());
-
-    let mut sizes = Vec::new();
-    if let cpal::SupportedBufferSize::Range { min, max } = default.buffer_size() {
-        for want in [256u32, 512] {
-            if (*min..=*max).contains(&want) {
-                sizes.push(cpal::BufferSize::Fixed(want));
-            }
-        }
-    }
-    sizes.push(cpal::BufferSize::Default);
-
-    let base: cpal::StreamConfig = default.into();
-    let mut last_err = None;
-    for size in sizes {
-        let mut renderer = make_renderer(rate, usize::from(channels));
-        let result = device.build_output_stream(
-            cpal::StreamConfig { buffer_size: size, ..base },
-            move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                let ts = info.timestamp();
-                renderer.render(
-                    data,
-                    BlockTiming {
-                        callback_ns: ts.callback.as_nanos() as u64,
-                        playback_ns: ts.playback.as_nanos() as u64,
-                        host_now_ns: now_ns(),
-                    },
-                );
-            },
-            |err| eprintln!("[lyd] utgangsstrømmen feilet: {err}"),
-            None,
-        );
-        match result {
-            Ok(stream) => {
-                stream.play().map_err(|e| anyhow!("Kunne ikke starte lydutgangen: {e}"))?;
-                return Ok((stream, OutputInfo { name, sample_rate: rate }));
-            }
-            Err(e) => last_err = Some(e),
-        }
-    }
-    Err(anyhow!("Kunne ikke åpne lydutgangen: {}", last_err.map(|e| e.to_string()).unwrap_or_default()))
 }
