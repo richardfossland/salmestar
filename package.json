@@ -5,11 +5,13 @@
   "packageManager": "pnpm@11.28.11",
   "scripts": {
     "dev": "tauri dev",
-    "build": "pnpm -r --if-present build",
+    "build": "pnpm build:wasm && pnpm -r --if-present build",
     "tauri": "tauri",
     "test": "vitest run",
     "typecheck": "pnpm -r typecheck",
-    "gen:protocol": "cargo test -p salmestar-protocol"
+    "gen:protocol": "cargo test -p salmestar-protocol",
+    "build:wasm": "bash crates/salmestar-wasm/build.sh && bash crates/pitch-wasm/build.sh",
+    "test:worker": "pnpm --filter @salmestar/worker test"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",

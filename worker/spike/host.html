@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SalmeStar – W0 vert</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>SalmeStar – W0 vertsside (relétest)</h1>
+<div class="card">
+  <div class="row"><button id="create">Lag rom</button><span id="status" class="dim">ikke koblet</span></div>
+  <div class="row" style="margin-top:12px; align-items:flex-start; gap:24px">
+    <div><div class="dim">Romkode</div><div id="code">–</div><div class="dim" id="url"></div></div>
+    <div id="qr"></div>
+  </div>
+</div>
+<div class="card">
+  <div class="dim">Tonekurve (siste 10 s, én farge per mobil)</div>
+  <canvas id="curve" width="1000" height="260"></canvas>
+</div>
+<div class="card">
+  <div class="dim" style="margin-bottom:6px">Forsinkelse (ms) – nettet = mobil sendte → vert mottok, totalt = lyden fanget → vert mottok</div>
+  <table>
+    <tr><td></td><td>median</td><td>p95</td><td>høyeste</td><td>antall</td></tr>
+    <tr><td>Nettet (ramme-tidsstempel)</td><td id="netMed">–</td><td id="netP95">–</td><td id="netMax">–</td><td id="netN">0</td></tr>
+    <tr><td>Totalt (fanget → mottatt)</td><td id="totMed">–</td><td id="totP95">–</td><td id="totMax">–</td><td id="totN">0</td></tr>
+    <tr><td>Rundtur fra mobilen (ping/pong)</td><td id="rttMed">–</td><td id="rttP95">–</td><td id="rttMax">–</td><td id="rttN">0</td></tr>
+  </table>
+  <div class="dim" style="margin-top:8px">Mobiler: <span id="players">0</span> · pakker/s: <span id="pps">0</span></div>
+</div>
+<div class="card"><textarea id="log" readonly></textarea></div>
+<script src="qrcode.js"></script>
+<script src="host.js"></script>
+</body>
+</html>

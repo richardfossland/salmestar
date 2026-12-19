@@ -30,7 +30,7 @@ export interface FrameSource {
 export interface SongClock {
   /** Sangtid i ms nå. */
   songMs(): number;
-  /** Sann når lyden har spilt ferdig. Uten denne regnes sangen som slutt ved `SongView.durationMs`. */
+  /** Sann når lyden har spilt ferdig. Sangen regnes som slutt ved det som kommer først av dette og `SongView.durationMs`. */
   hasEnded?(): boolean;
 }
 
@@ -41,6 +41,11 @@ export interface WebFeedOptions {
   clock: SongClock;
   /** Tid mellom hver tikk i ms (standard 1000/60). */
   tickMs?: number;
+  /**
+   * Hvor lenge feeden venter etter sangslutt før runden gjøres opp (standard 300 ms), så frames
+   * fra mobiler med nettforsinkelse rekker fram og teller på siste note.
+   */
+  graceMs?: number;
   /** Byttbar i tester. */
   setInterval?: (fn: () => void, ms: number) => () => void;
 }
@@ -69,6 +74,7 @@ const defaultInterval = (fn: () => void, ms: number) => {
  */
 export function createWebFeed(opts: WebFeedOptions): WebFeed {
   const tickMs = opts.tickMs ?? 1000 / 60;
+  const graceMs = opts.graceMs ?? 300;
   const startTimer = opts.setInterval ?? defaultInterval;
   const handlers = new Set<HostEventHandler>();
   let engine: ScoringEngine | null = null;
@@ -77,6 +83,9 @@ export function createWebFeed(opts: WebFeedOptions): WebFeed {
   let stopTimer: (() => void) | null = null;
   let stopFrames: (() => void) | null = null;
   let finished = false;
+  /** Ms gått siden sangslutt ble oppdaget (`null` før slutt). Telles i tikker, ikke sangtid,
+   * fordi sangklokka kan stå stille når lyden er ferdig. */
+  let sinceEndMs: number | null = null;
 
   const emit = (events: readonly HostEvent[]) => {
     for (const e of events) for (const h of handlers) h(e);
@@ -96,12 +105,15 @@ export function createWebFeed(opts: WebFeedOptions): WebFeed {
     const t = opts.clock.songMs();
     emit([{ type: "tick", songMs: t }]);
     emit(JSON.parse(engine.tick(t)) as HostEvent[]);
-    const ended = opts.clock.hasEnded ? opts.clock.hasEnded() : t >= durationMs;
-    if (ended) finish();
+    const ended = t >= durationMs || (opts.clock.hasEnded?.() ?? false);
+    if (!ended) return;
+    sinceEndMs = sinceEndMs === null ? 0 : sinceEndMs + tickMs;
+    if (sinceEndMs >= graceMs) finish();
   };
 
   const begin = () => {
     finished = false;
+    sinceEndMs = null;
     engine = opts.createEngine();
     songLoaded = JSON.parse(engine.songLoadedJson()) as HostEvent;
     durationMs = songLoaded.type === "songLoaded" ? (songLoaded.song as SongView).durationMs : 0;

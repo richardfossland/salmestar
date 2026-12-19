@@ -79,7 +79,8 @@ async function playDuet(accuracies: [number, number], lateMs: number, seeds: [nu
   return { events, scores: Object.fromEntries(fin.results.map((r) => [r.playerId, r.score])) };
 }
 
-describe.skipIf(!built)("webFeed med ekte WASM", () => {
+// I CI skal WASM være bygd (`pnpm build:wasm`), så der feiler testen i stedet for å hoppe over.
+describe.skipIf(!built && !process.env.CI)("webFeed med ekte WASM", () => {
   it("duetten med perfekte falske sangere gir 10 000 / 10 000", async () => {
     const { scores } = await playDuet([1, 1], 0, [1, 2]);
     expect(scores).toEqual({ p1: 10000, p2: 10000 });

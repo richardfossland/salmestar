@@ -1,0 +1,28 @@
+{
+  // SalmeStar: statiske filer (storskjerm på /, mobil på /m/) og relé (én Durable Object per rom).
+  // Ikke deployet ennå. Se worker/README.md for oppsett og kommandoer.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "salmestar",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    // Bygges av `pnpm build` i worker/ (scripts/assemble.mjs): apps/host/dist → /, apps/phone/dist → /m/
+    "directory": "./public",
+    "binding": "ASSETS",
+    // Ingen global SPA-reserve (den ville gitt vertsappen på /m/…). Mobilappens egen reserve ligger i
+    // Worker-koden: bare /api/* og /m/* går via den, og navigasjon til ukjent adresse under /m/ gir /m/.
+    // Filer under /m/assets/ serveres direkte, uten Worker-kall.
+    "run_worker_first": ["/api/*", "/m/*", "!/m/assets/*"]
+  },
+  // Ratebegrensning per IP. Valgfri i koden: mangler bindingen (tester, enkelte lokale kjøringer), er den av.
+  // Perioden kan bare være 10 eller 60 sekunder. En klasse bak én NAT-adresse deler grensen.
+  "ratelimits": [
+    { "name": "RL_ROOMS", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RL_JOIN", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "observability": { "enabled": false }
+}

@@ -4,9 +4,23 @@
   "type": "module",
   "description": "Cloudflare Worker: statiske filer og relé med én Durable Object per rom (strøm G, bølge 2)",
   "scripts": {
-    "typecheck": "tsc -p ."
+    "dev": "SPIKE=1 node scripts/assemble.mjs && wrangler dev",
+    "build": "node scripts/assemble.mjs",
+    "build:spike": "SPIKE=1 node scripts/assemble.mjs",
+    "test": "node scripts/assemble.mjs && vitest run",
+    "typecheck": "tsc -p .",
+    "deploy:dry": "node scripts/assemble.mjs && wrangler deploy --dry-run"
   },
   "dependencies": {
     "@salmestar/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.0",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@salmestar/host": "workspace:*",
+    "@salmestar/phone": "workspace:*",
+    "qrcode-generator": "^2.0.4",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.176.0"
   }
 }
