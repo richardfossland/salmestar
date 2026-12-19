@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SalmeStar – koble til</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; padding:16px; background:#14121f; color:#f4efe2; font:17px/1.45 -apple-system, system-ui, sans-serif; max-width:640px; }
+  h1 { font-size:22px; } h2 { font-size:17px; margin:22px 0 4px; color:#f2c14e; }
+  a.btn { display:block; text-align:center; background:#f2c14e; color:#2a2000; font-weight:700; padding:16px; border-radius:12px; text-decoration:none; margin:16px 0; }
+  code { background:#221e36; padding:1px 6px; border-radius:5px; }
+  .dim { color:#a9a3bd; font-size:15px; }
+</style>
+</head>
+<body>
+<h1>SalmeStar – koble til mikrofon</h1>
+<p>Denne siden kommer fra verten på <code>{{HOST}}</code>. Mikrofonen krever en sikker (HTTPS) side, og den neste siden bruker et sertifikat vertsmaskinen har laget selv. Derfor viser nettleseren et varsel første gang.</p>
+
+<a class="btn" href="https://{{HOST}}:{{HTTPS_PORT}}/">Åpne mikrofontesten</a>
+
+<h2>iPhone (Safari)</h2>
+<p>Trykk <b>Vis detaljer</b> → <b>besøk dette nettstedet</b> → <b>Besøk nettsted</b>. Si ja til mikrofon når Safari spør. Hvis varselet kommer igjen når du starter, er det nettopp det testen skal finne ut av.</p>
+
+<h2>Android (Chrome)</h2>
+<p>Trykk <b>Avansert</b> → <b>Fortsett til {{HOST}} (utrygt)</b>. Si ja til mikrofon.</p>
+
+<h2>Kommer du ikke inn?</h2>
+<ul>
+  <li>Mobil og vert må være på samme nett. Skolenett og gjestenett blokkerer ofte maskiner fra hverandre (klientisolasjon).</li>
+  <li>Slå av mobildata og VPN.</li>
+  <li>Hvis du ser denne siden, men ikke den neste, er det sertifikatet eller port {{HTTPS_PORT}} som stopper. Skriv det i tabellen.</li>
+</ul>
+<p class="dim">Ingenting her går ut på internett. Det sendes ikke lyd, bare tone og volum.</p>
+</body>
+</html>

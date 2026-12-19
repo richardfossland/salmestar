@@ -1,0 +1,25 @@
+[package]
+name = "phone-mic-spike"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Fase 0: tester hvilken transport som virker for mobilmikrofon over lokalt nett"
+
+# Frittstående prosjekt, ikke medlem av rot-workspacet (rot-Cargo.toml har exclude = ["spike"]).
+[workspace]
+
+[dependencies]
+anyhow = "1.0"
+axum = { version = "0.8", features = ["ws"] }
+axum-server = { version = "0.7", features = ["tls-rustls-no-provider"] }
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+local-ip-address = "0.6"
+qrcode = { version = "0.14", default-features = false }
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+time = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+tokio-stream = "0.1"

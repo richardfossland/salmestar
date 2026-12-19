@@ -1,0 +1,14 @@
+{
+  "name": "phone-mic-worklet",
+  "private": true,
+  "description": "Bygger ../static/pitch-worklet.js (pitchy + fft.js bundlet inn). Resultatet er sjekket inn, så dette trengs bare når worklet-koden endres.",
+  "scripts": {
+    "build": "esbuild pitch-worklet.src.js --bundle --format=iife --minify --legal-comments=inline --banner:js=\"/* pitchy 4.1.0 (MIT, (c) 2018-2021 Ian Johnson) og fft.js 4.0.4 (MIT, (c) Fedor Indutny), bundlet. Kilde: worklet-src/ */\" --outfile=../static/pitch-worklet.js"
+  },
+  "dependencies": {
+    "pitchy": "4.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
