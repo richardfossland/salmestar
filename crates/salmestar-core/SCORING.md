@@ -13,7 +13,7 @@ Mottoet er et morsomt spill, ikke regelrytteri. Der Encores regel er like god, b
 | 2 | Linjebonus | Ingen poeng. Linjer rangeres bare (Good/Great/Perfect) | 1 000 delt likt på linjer med poengnoter. Full andel ved ≥ 90 % treff, lineært under | **SalmeStar**, oppå Encores `hit_ratio` per linje |
 | 3 | Gylne noter | Telles som `golden`-treff, egen pott | Dobbel vekt | **SalmeStar** (se 1). Gylne rap-noter (`G`) teller også dobbelt |
 | 4 | Rap | `R`/`G`: bare stemme kreves (`is_hit` er sann ved stemme) | Det samme | **Encore.** Samme regel |
-| 5 | Frie noter | `F` gir ingen poeng, teller ikke i combo | Det samme | **Encore** |
+| 5 | Frie noter | `F` gir ingen poeng, teller ikke i combo. Skjermtreffet er sant | Det samme | **Encore** for poeng. `Pitch.hit` er `false` over frie noter (tonekurven tegnes ikke som treff), men kurven (`midi`) sendes |
 | 6 | Treff per ramme | Sunget tone rundet til hel halvtone. Toleransen er `f32` i `PipelineConfig`, men sammenlignes mot den avrundede tonen og mot den glattede visningstonen. Første 160 ms av hver note får +1 halvtone («onset scoop») | Avstand modulo 12, ±2 / ±1 / ±0,5 halvtone | **SalmeStar**, i `is_hit`: den målte, brøkdelte tonen (`filtered_midi`) mot noten, oktavfritt, grensen inkludert. Ingen onset scoop (den ville gjort Vanskelig til ±1,5). Encores `match_pitch` er urørt og ubrukt |
 | 7 | Oktav | Oktavfritt, pluss oktavprojeksjon av markøren | Oktavfritt | **Encore** (oktav ±12 gir identisk poengsum, testet) |
 | 8 | Stemmeport | Voicing: RMS ≥ 0,009 og klarhet ≥ 0,5 i noter (hysterese 0,40–0,58 ellers) | Klarhet > 0,8 og volum over støygrensen | **Encore.** 0,8 er for streng for ekte mikrofoner. Mobilen kan gi egne terskler før den sender `PitchFrame` |
@@ -28,10 +28,17 @@ Mottoet er et morsomt spill, ikke regelrytteri. Der Encores regel er like god, b
 ## Allsang
 
 Alle mikrofoner går gjennom hver sin `PitchPipeline` (egen forsinkelse), men deler ett poengregnskap
-(`Track`) på stemmen til første spiller. Rammene samles i bøtter på 20 ms (`SING_ALONG_SLOT_MS`)
-etter egen sangtid. Når en bøtte er to bøtter eldre enn den nyeste rammen, velges beste ramme
-(treff, så stemme, så aktiv note, så høyest volum) og mates til Encore med bøttas tid. Resten
-flushes ved `finish`. En dårlig mikrofon kan derfor aldri trekke ned en god.
+(`Track`). Alle spillere må synge samme stemme (`track_index`); ellers avviser `ScoringSession::new`
+oppsettet med `SingAlongTrackMismatch`. Rammene samles i bøtter på 20 ms (`SING_ALONG_SLOT_MS`) etter
+egen sangtid (`t` minus `latency_ms`).
+
+En bøtte mates til Encore først når **alle aktive mikrofoner har levert forbi den** (vannmerke per
+mikrofon, hver mikrofon leverer i rekkefølge). Det tåler ulik `latency_ms` og pakkevis levering fra
+mobil. En mikrofon som ligger mer enn 300 ms sangtid bak den fremste, eller aldri har levert, regnes
+som falt ut (`SING_ALONG_STALL_MS`), og bøttene venter ikke lenger på den. Rammer den leverer for
+sent etterpå, kastes. I bøtta velges beste ramme (treff, så stemme, så aktiv note, så høyest volum),
+slik at en dårlig mikrofon aldri trekker ned en god. Resten flushes ved `finish`. Poeng kommer
+derfor opptil ca. 300 ms forsinket når en mikrofon henger.
 
 `Pitch`-hendelser går ut per mikrofon (hver spiller ser sin egen kurve), mens `Score` og `LineRated`
 sendes for hver spiller med samme verdier. `Finished` gir alle samme poeng og tittel.
@@ -57,5 +64,5 @@ Linjebonus gis når linja er ferdig, notepoeng gis fortløpende.
 - Encores parser leser ikke `B <beat> <bpm>`-linjer (standard UltraStar for BPM-skifte). Den tar `#BPM:<beat> <bpm>` i hodet og
   skriver ut samme form. Testsangen `blandet-test` bruker Encores form. Standardformen gir «Unrecognized line» og
   feil timing etter skiftet. Trenger en patch i `encore-core/src/ultrastar/parser.rs` hvis `B`-linjer skal støttes.
-- Allsang i en duettsang: alle synger første spillers stemme. Hvordan en allsang skal fordele P1/P2 er ikke avklart.
+- Allsang i en duettsang: alle må synge samme stemme (avvises ellers). Hvordan en allsang skal fordele P1/P2 mellom spillere er ikke avklart.
 - `HostEvent::Score` sendes bare når poeng eller combo endres, ikke per ramme.

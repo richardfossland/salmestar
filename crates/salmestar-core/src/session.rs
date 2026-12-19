@@ -32,8 +32,9 @@ pub const GOLDEN_WEIGHT: f64 = 2.0;
 pub const COMBO_RATIO: f64 = 0.8;
 /// Allsang: rammer fra ulike mikrofoner slås sammen i bøtter av denne størrelsen (ms).
 pub const SING_ALONG_SLOT_MS: f64 = 20.0;
-/// Allsang: en bøtte kan ta imot sene rammer til slik tid etter at nyere rammer har kommet.
-const SLOT_REORDER: i64 = 2;
+/// Allsang: en mikrofon som ikke har levert noe på så lenge (sangtid, ms) i forhold til den
+/// fremste, regnes som falt ut, og bøttene slutter å vente på den.
+pub const SING_ALONG_STALL_MS: f64 = 300.0;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum SessionError {
@@ -47,6 +48,15 @@ pub enum SessionError {
         track: u32,
         parts: usize,
     },
+    #[error(
+        "allsang krever at alle synger samme stemme, men «{player}» har stemme {track} og «{first}» har stemme {first_track}"
+    )]
+    SingAlongTrackMismatch {
+        player: String,
+        track: u32,
+        first: String,
+        first_track: u32,
+    },
 }
 
 /// Hvem som regner for en spiller: tonehøydekjeden og hvilket poengregnskap som får rammene.
@@ -54,6 +64,8 @@ struct Mic {
     player_id: String,
     pipeline: PitchPipeline,
     track: usize,
+    /// Plassen i `Track::mic_last` (allsang).
+    pos: usize,
 }
 
 /// Ett poengregnskap: én per spiller i konkurranse, ett felles i allsang.
@@ -71,7 +83,10 @@ struct Track {
     last_emitted: Option<(u32, u32)>,
     /// Allsang: rammer som venter på å slås sammen, per bøtte.
     pending: BTreeMap<i64, Vec<ProcessedPitchFrame>>,
-    max_slot: i64,
+    /// Allsang: sist sette sangtid (ms) per mikrofon, i lanerekkefølge. `None` = ikke levert ennå.
+    mic_last: Vec<Option<f64>>,
+    /// Allsang: første bøtte som ikke er mating ennå. Rammer før den kom for sent og kastes.
+    next_slot: i64,
 }
 
 impl Track {
@@ -79,6 +94,7 @@ impl Track {
         let calc = ScoreCalculator::new(&song.parts[part_index]);
         let total_weight = calc.notes.iter().map(note_weight).sum();
         let scorable_lines = calc.lines.iter().filter(|l| l.total_beats > 0).count();
+        let players_len = players.len();
         Self {
             calc,
             players,
@@ -90,7 +106,8 @@ impl Track {
             combo_cursor: 0,
             last_emitted: None,
             pending: BTreeMap::new(),
-            max_slot: i64::MIN,
+            mic_last: vec![None; players_len],
+            next_slot: i64::MIN,
         }
     }
 
@@ -170,8 +187,43 @@ impl Track {
         }
     }
 
+    /// Allsang: tar imot en ramme fra mikrofon `pos` og mater det som er ferdig.
+    ///
+    /// En bøtte er ferdig når alle aktive mikrofoner har levert forbi den (hver mikrofon leverer
+    /// i rekkefølge). Mikrofoner kommer med ulik forsinkelse og i klumper (mobil: pakker), så
+    /// bøtta må vente på den som ligger lengst bak. En mikrofon som ligger mer enn
+    /// `SING_ALONG_STALL_MS` bak den fremste (eller aldri har levert), er falt ut og ventes
+    /// det ikke på. Rammene fra den, når de kommer, er for sene og kastes.
+    fn add_sing_along(
+        &mut self,
+        pos: usize,
+        frame: ProcessedPitchFrame,
+        events: &mut Vec<HostEvent>,
+    ) {
+        let local = frame.mic_local_ms;
+        let slot = (local / SING_ALONG_SLOT_MS).floor() as i64;
+        let last = &mut self.mic_last[pos];
+        *last = Some(last.map_or(local, |l| l.max(local)));
+        if slot >= self.next_slot {
+            self.pending.entry(slot).or_default().push(frame);
+        }
+        let front = self
+            .mic_last
+            .iter()
+            .flatten()
+            .fold(f64::MIN, |a, b| a.max(*b));
+        let watermark = self
+            .mic_last
+            .iter()
+            .map(|l| l.unwrap_or(0.0))
+            .filter(|l| *l >= front - SING_ALONG_STALL_MS)
+            .fold(f64::MAX, f64::min);
+        self.flush_slots((watermark / SING_ALONG_SLOT_MS).floor() as i64, events);
+    }
+
     /// Allsang: slå sammen alt som ligger i bøtter eldre enn `before` og mat Encore.
     fn flush_slots(&mut self, before: i64, events: &mut Vec<HostEvent>) {
+        self.next_slot = self.next_slot.max(before);
         let due: Vec<i64> = self.pending.range(..before).map(|(k, _)| *k).collect();
         for slot in due {
             let frames = self.pending.remove(&slot).unwrap_or_default();
@@ -220,7 +272,7 @@ fn best_frame(frames: Vec<ProcessedPitchFrame>) -> Option<ProcessedPitchFrame> {
 
 /// SalmeStar sin treffregel. Encore rundet tonen til hele halvtoner og la til ett halvtone på
 /// innsatsen; her måles den brøkdelte tonen mot noten, oktavfritt, med toleransen som gitt.
-/// Rap krever bare stemme. (Frie noter gir ikke poeng, men vises som truffet.)
+/// Rap krever bare stemme. Frie noter gir ikke poeng og tegnes ikke som treff.
 fn is_hit(frame: &ProcessedPitchFrame, tolerance: f32) -> bool {
     let Some(note) = &frame.active_note else {
         return false;
@@ -229,7 +281,8 @@ fn is_hit(frame: &ProcessedPitchFrame, tolerance: f32) -> bool {
         return false;
     }
     match note.note_type {
-        NoteType::Freestyle | NoteType::Rap | NoteType::RapGolden => true,
+        NoteType::Freestyle => false,
+        NoteType::Rap | NoteType::RapGolden => true,
         NoteType::Regular | NoteType::Golden => {
             octave_free_distance(frame.filtered_midi, (note.pitch + ULTRASTAR_TO_MIDI) as f32)
                 <= tolerance
@@ -263,7 +316,8 @@ pub struct ScoringSession {
 
 impl ScoringSession {
     /// `lanes`: hvem som synger hvilken stemme. I allsang (`GameMode::SingAlong`) deler alle
-    /// ett felles poengregnskap på stemmen til første spiller; ellers har hver spiller sitt eget.
+    /// ett felles poengregnskap og må synge samme stemme (ellers `SingAlongTrackMismatch`);
+    /// ellers har hver spiller sitt eget.
     pub fn new(
         song: Song,
         lanes: &[Lane],
@@ -288,6 +342,17 @@ impl ScoringSession {
             }
         }
         let sing_along = mode == GameMode::SingAlong;
+        if sing_along {
+            let first = &lanes[0];
+            if let Some(other) = lanes.iter().find(|l| l.track_index != first.track_index) {
+                return Err(SessionError::SingAlongTrackMismatch {
+                    player: other.player.id.clone(),
+                    track: other.track_index,
+                    first: first.player.id.clone(),
+                    first_track: first.track_index,
+                });
+            }
+        }
         let mut tracks = Vec::new();
         let mut mics = Vec::new();
         if sing_along {
@@ -298,7 +363,7 @@ impl ScoringSession {
                 lanes.iter().map(|l| l.player.id.clone()).collect(),
             ));
         }
-        for lane in lanes {
+        for (pos, lane) in lanes.iter().enumerate() {
             let part_index = if sing_along {
                 lanes[0].track_index
             } else {
@@ -319,6 +384,7 @@ impl ScoringSession {
                 player_id: lane.player.id.clone(),
                 pipeline: PitchPipeline::new(config),
                 track: if sing_along { 0 } else { tracks.len() - 1 },
+                pos,
             });
         }
         Ok(Self {
@@ -397,11 +463,7 @@ impl ScoringSession {
 
         let track = &mut self.tracks[mic.track];
         if self.sing_along {
-            let slot = (processed.mic_local_ms / SING_ALONG_SLOT_MS).floor() as i64;
-            track.pending.entry(slot).or_default().push(processed);
-            track.max_slot = track.max_slot.max(slot);
-            let before = track.max_slot - SLOT_REORDER;
-            track.flush_slots(before, &mut events);
+            track.add_sing_along(mic.pos, processed, &mut events);
         } else {
             track.feed(&processed, &mut events);
         }
