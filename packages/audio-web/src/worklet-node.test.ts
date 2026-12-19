@@ -54,7 +54,8 @@ function sine(hz: number, sr: number, seconds: number, amp = 0.5): Float32Array 
   return out;
 }
 
-describe.skipIf(!built)("pitch-worklet (ekte WASM i Node)", () => {
+// I CI skal WASM være bygd (`pnpm build:wasm`), så der feiler testen i stedet for å hoppe over.
+describe.skipIf(!built && !process.env.CI)("pitch-worklet (ekte WASM i Node)", () => {
   it.each([
     [48000, 440, 69],
     [44100, 261.6256, 60],

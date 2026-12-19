@@ -16,6 +16,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: wasm32-unknown-unknown
+      - name: wasm-bindgen-cli (samme versjon som i Cargo.toml)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
       - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -30,3 +35,4 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm test:worker
