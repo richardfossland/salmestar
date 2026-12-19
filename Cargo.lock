@@ -2305,6 +2305,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
+name = "pitch-wasm"
+version = "0.1.0"
+dependencies = [
+ "encore-core",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2586,6 +2594,17 @@ dependencies = [
  "serde",
  "serde_json",
  "ts-rs",
+]
+
+[[package]]
+name = "salmestar-wasm"
+version = "0.1.0"
+dependencies = [
+ "salmestar-core",
+ "salmestar-protocol",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

@@ -1,0 +1,13 @@
+[package]
+name = "pitch-wasm"
+description = "PitchDetector fra encore-core som WebAssembly for AudioWorklet (strøm F, bølge 2)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+encore-core = { path = "../encore-core" }
+wasm-bindgen = { workspace = true }

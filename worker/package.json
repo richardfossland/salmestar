@@ -1,0 +1,12 @@
+{
+  "name": "@salmestar/worker",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker: statiske filer og relé med én Durable Object per rom (strøm G, bølge 2)",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@salmestar/protocol": "workspace:*"
+  }
+}

@@ -118,14 +118,19 @@ Den gamle bølge 2 og 3 (Tauri-server, `library.rs`, kanalvalg og pakking) er pa
 
 Gjelder etter at Richard bestemte «web-app først» (se `docs/PLAN.md`, «Web-app først»). Tauri-delene røres ikke.
 
-**Før bølgen starter (koordinatoren):**
+**Gjort av koordinatoren før bølgen:**
 
-- Legg rom-meldingene inn i `crates/salmestar-protocol`, i en ny modul `room`, og generer TS. Meldingene er:
-  - `CreateRoom` og `RoomCreated{code, host_token}`
-  - `Join{code, player_id, name}`, `Welcome`, `Ping` og `Pong`
-  - `Frames{player_id, frames: Vec<PitchFrame>}`
-  - `PlayerStatus` og `RoomClosed`
-- Lag tomme mapper og eierskap: `crates/salmestar-wasm`, `crates/pitch-wasm`, `packages/audio-web`, `worker/`.
+- Rom-meldingene ligger i `crates/salmestar-protocol/src/room.rs`, og TS-typene er generert. Typene er `RoomCreated`, `HostToRelay`, `RelayToHost` og `RejectCode`, pluss konstanter for romkode, maks spillere, meldingsstørrelse og hvor lenge verten kan være borte.
+  - Mobilen snakker fortsatt `ClientMessage`/`ServerMessage`. Reléet pakker bare inn med `conn`.
+  - `ServerMessage::Rejected` har nå en `code` i stedet for norsk tekst, og det er lagt til en `HostStatus`.
+  - `PROTOCOL_VERSION` er nå 2.
+- Det finnes skjeletter med eierskap: `crates/salmestar-wasm`, `crates/pitch-wasm` (begge i Cargo-workspacen), `packages/audio-web` og `worker/` (begge i pnpm-workspacen).
+- Verktøy er installert på maskinen: målet `wasm32-unknown-unknown` og `wasm-bindgen-cli` 0.2.130. `wasm-bindgen` er låst til samme versjon i `[workspace.dependencies]`.
+- **Rotfiler** (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`, CI) eies av koordinatoren:
+  - Byggeskript legges i strømmens egen mappe, f.eks. `crates/salmestar-wasm/build.sh` eller skript i egen `package.json`.
+  - Avhengigheter legges i strømmens egen `Cargo.toml` eller `package.json`.
+  - Koordinatoren kobler skriptene inn i roten etter merge.
+- WASM-utdata (`pkg/`) og `wrangler`-filer (`.wrangler/`) skal ikke committes. Legg `.gitignore` i egen mappe.
 
 | | Strøm | Eier |
 | --- | --- | --- |

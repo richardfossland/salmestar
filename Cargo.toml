@@ -3,6 +3,8 @@ members = [
     "crates/encore-core",
     "crates/salmestar-protocol",
     "crates/salmestar-core",
+    "crates/salmestar-wasm",
+    "crates/pitch-wasm",
     "src-tauri",
 ]
 resolver = "2"
@@ -21,6 +23,8 @@ thiserror = "2.0"
 anyhow = "1.0"
 specta = { version = "=2.0.0-rc.26", features = ["derive"] }
 specta-typescript = "=0.0.13"
+# Må være lik versjonen av wasm-bindgen-cli (`wasm-bindgen --version`).
+wasm-bindgen = "=0.2.130"
 
 [profile.dev.package.encore-core]
 opt-level = 3

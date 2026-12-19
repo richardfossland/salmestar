@@ -1,0 +1,11 @@
+{
+  "name": "@salmestar/audio-web",
+  "private": true,
+  "type": "module",
+  "description": "Avspilling, sangklokke, mikrofon og tonehøyde i nettleseren (strøm F, bølge 2)",
+  "main": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "types": "src/index.ts"
+}

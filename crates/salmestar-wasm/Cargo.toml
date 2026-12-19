@@ -1,0 +1,16 @@
+[package]
+name = "salmestar-wasm"
+description = "ScoringSession fra salmestar-core som WebAssembly (strøm E, bølge 2)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+salmestar-core = { path = "../salmestar-core" }
+salmestar-protocol = { path = "../salmestar-protocol" }
+wasm-bindgen = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

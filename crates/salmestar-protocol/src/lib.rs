@@ -15,8 +15,11 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub mod room;
+pub use room::RejectCode;
+
 /// Protokollversjon. Økes ved brytende endringer; mobilen viser «oppdater siden» ved avvik.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Én tonehøydemåling fra én mikrofon, ca. hvert 20. ms.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -129,8 +132,10 @@ pub enum ServerMessage {
     State { screen: PhoneScreen },
     /// Start om `starts_in_ms`; mål støygulv de første `noise_calibration_ms`.
     Arm { starts_in_ms: f64, noise_calibration_ms: f64 },
-    /// Verten avviser tilkoblingen (feil versjon, fullt, osv.). `reason` er norsk tekst.
-    Rejected { reason: String },
+    /// Avvist av verten eller reléet. Mobilen slår opp norsk tekst for `code` i `content/`.
+    Rejected { code: RejectCode },
+    /// Fra reléet: storskjermen er borte (`false`) eller tilbake (`true`).
+    HostStatus { connected: bool },
 }
 
 
