@@ -5,8 +5,11 @@
 //!
 //! - TypeScript-typene i `packages/protocol/src/generated/` lages fra denne fila
 //!   med `cargo test -p salmestar-protocol`. Rediger aldri de genererte filene.
-//! - Alle tider er millisekunder (f64). `t` i [`PitchFrame`] er alltid i vertens
-//!   sangklokke, altså etter at klokkesynk og forsinkelse er trukket fra.
+//! - Alle tider er millisekunder (f64). `t` i [`PitchFrame`] er vertens sangklokke
+//!   i det øyeblikket lyden ble fanget: etter klokkesynk (mobil) og etter den
+//!   forsinkelsen lyd-API-et selv melder (cpal), men FØR spillerens kalibrerte
+//!   `Player.latency_ms` er trukket fra. Den trekkes fra nøyaktig én gang, i
+//!   `ScoringSession` i `salmestar-core`. Ikke trekk den fra noe annet sted.
 //! - Ingen lyd går over nettet, bare [`PitchFrame`].
 
 use serde::{Deserialize, Serialize};
@@ -21,7 +24,8 @@ pub const PROTOCOL_VERSION: u32 = 1;
 #[ts(export, export_to = "../../../packages/protocol/src/generated/")]
 pub struct PitchFrame {
     pub player_id: String,
-    /// Millisekunder i vertens sangklokke.
+    /// Vertens sangklokke (ms) da lyden ble fanget, etter klokkesynk, men før
+    /// `Player.latency_ms` er trukket fra (det gjør `ScoringSession`).
     pub t: f64,
     /// MIDI-tone (69 = A4), `None` når ingen tone ble funnet.
     pub midi: Option<f32>,
@@ -53,7 +57,7 @@ pub struct Player {
     /// Avatar-id fra content/avatars, f.eks. "orgel".
     pub avatar: String,
     pub source: MicSource,
-    /// Inngangsforsinkelse i ms som trekkes fra `t`.
+    /// Kalibrert restforsinkelse i ms. Trekkes fra `PitchFrame.t` én gang, i `ScoringSession`.
     pub latency_ms: f64,
     /// False når mobilen har mistet forbindelsen (vises grå).
     pub connected: bool,

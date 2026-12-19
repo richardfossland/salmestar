@@ -5,7 +5,8 @@
  */
 export type PitchFrame = { playerId: string, 
 /**
- * Millisekunder i vertens sangklokke.
+ * Vertens sangklokke (ms) da lyden ble fanget, etter klokkesynk, men før
+ * `Player.latency_ms` er trukket fra (det gjør `ScoringSession`).
  */
 t: number, 
 /**

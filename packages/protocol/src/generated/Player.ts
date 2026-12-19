@@ -11,7 +11,7 @@ color: string,
  */
 avatar: string, source: MicSource, 
 /**
- * Inngangsforsinkelse i ms som trekkes fra `t`.
+ * Kalibrert restforsinkelse i ms. Trekkes fra `PitchFrame.t` én gang, i `ScoringSession`.
  */
 latencyMs: number, 
 /**

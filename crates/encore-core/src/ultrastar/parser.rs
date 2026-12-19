@@ -321,6 +321,24 @@ pub fn parse_from_str(content: &str) -> Result<(Song, Vec<String>), ParseError> 
                     }
                 }
             }
+            // SalmeStar-patch (se PATCHES.md): «B beat bpm» i notedelen er standard
+            // UltraStar for tempobytte. I relativ modus er beat relativ til gjeldende linje.
+            'B' | 'b' => {
+                let mut parts = line[1..].split_whitespace();
+                let beat = parts.next().and_then(|t| t.parse::<i64>().ok());
+                let bpm = parts.next().and_then(|t| parse_float_tolerant(t).ok());
+                match (beat, bpm) {
+                    (Some(beat), Some(bpm)) if bpm > 0.0 => {
+                        let beat = if header.relative {
+                            beat + relative_offset[current_part_idx.min(1)]
+                        } else {
+                            beat
+                        };
+                        bpm_changes.push(BpmChange { beat, bpm });
+                    }
+                    _ => warnings.push(format!("Invalid BPM change at line {}: {}", line_num, line)),
+                }
+            }
             'E' | 'e' => {
                 if !current_line_notes.is_empty() {
                     raw_lines.push((current_part_idx, std::mem::take(&mut current_line_notes)));
@@ -461,4 +479,43 @@ pub fn parse_from_str(content: &str) -> Result<(Song, Vec<String>), ParseError> 
         },
         warnings,
     ))
+}
+
+// SalmeStar-patch (se PATCHES.md): tester for «B beat bpm» i notedelen.
+#[cfg(test)]
+mod b_line_tests {
+    use super::*;
+
+    fn note_ms(song: &Song, idx: usize) -> f64 {
+        song.parts[0].lines.iter().flat_map(|l| l.notes.iter()).nth(idx).unwrap().start_ms
+    }
+
+    #[test]
+    fn b_line_changes_tempo_from_that_beat() {
+        // 120 BPM = 125 ms per beat. Fra beat 4 gjelder 60 BPM = 250 ms per beat.
+        let txt = "#TITLE:T\n#ARTIST:A\n#MP3:a.ogg\n#BPM:120\n#GAP:0\n: 0 2 0 a\nB 4 60\n: 8 2 0 b\nE\n";
+        let (song, warnings) = parse_from_str(txt).unwrap();
+        assert!(!warnings.iter().any(|w| w.contains("Unrecognized")), "{warnings:?}");
+        assert_eq!(song.header.bpm_changes.len(), 1);
+        assert!((note_ms(&song, 0) - 0.0).abs() < 1e-9);
+        assert!((note_ms(&song, 1) - 1500.0).abs() < 1e-9, "fikk {}", note_ms(&song, 1));
+    }
+
+    #[test]
+    fn b_line_is_relative_in_relative_mode() {
+        // Linjeskift «- 4 4» flytter neste linje 4 beats; «B 2 60» gjelder da fra absolutt beat 6.
+        let txt = "#TITLE:T\n#ARTIST:A\n#MP3:a.ogg\n#BPM:120\n#GAP:0\n#RELATIVE:YES\n: 0 2 0 a\n- 4 4\nB 2 60\n: 4 2 0 b\nE\n";
+        let (song, _) = parse_from_str(txt).unwrap();
+        assert_eq!(song.header.bpm_changes[0].beat, 6);
+        // Note b ligger på absolutt beat 8: 6×125 + 2×250 = 1250 ms.
+        assert!((note_ms(&song, 1) - 1250.0).abs() < 1e-9, "fikk {}", note_ms(&song, 1));
+    }
+
+    #[test]
+    fn invalid_b_line_gives_warning_not_error() {
+        let txt = "#TITLE:T\n#ARTIST:A\n#MP3:a.ogg\n#BPM:120\n#GAP:0\n: 0 2 0 a\nB x\nE\n";
+        let (song, warnings) = parse_from_str(txt).unwrap();
+        assert!(song.header.bpm_changes.is_empty());
+        assert!(warnings.iter().any(|w| w.contains("Invalid BPM change")));
+    }
 }
