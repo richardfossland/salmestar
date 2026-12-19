@@ -1,0 +1,36 @@
+#VERSION:1.0.0
+#TITLE:Duetten
+#ARTIST:SalmeStar testsang
+#MP3:audio.wav
+#BPM:100
+#GAP:1200
+#DUETSINGERP1:Første
+#DUETSINGERP2:Andre
+P1
+: 0 4 0 Syng
+: 4 4 4 med
+: 8 8 7 meg
+- 16
+P2
+: 16 4 7 Syng
+: 20 4 9 med
+: 24 8 12 deg
+- 32
+P1
+: 32 4 7 Alle
+: 36 4 5 sam-
+: 40 8 4 men
+- 48
+P2
+: 48 4 12 Alle
+: 52 4 9 sam-
+: 56 8 7 men
+- 64
+P1
+: 64 8 0 Vi
+: 72 8 2 to
+- 80
+P2
+: 68 8 7 Vi
+: 76 8 9 to
+E
