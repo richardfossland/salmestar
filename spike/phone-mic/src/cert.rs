@@ -26,9 +26,41 @@ pub fn pick_lan_ip() -> Option<IpAddr> {
     candidates.first().map(|(_, ip)| *ip)
 }
 
+/// Standardmappe for sertifikat og nøkkel: `~/.salmestar/spike-certs`, utenfor repoet.
+pub fn default_cert_dir() -> PathBuf {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    match home {
+        Some(h) => PathBuf::from(h).join(".salmestar").join("spike-certs"),
+        None => PathBuf::from("certs"),
+    }
+}
+
+/// Skriver privatnøkkelen med rettigheter 0600 på Unix.
+fn write_private(path: &Path, contents: &str) -> Result<()> {
+    use std::io::Write;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+        f.write_all(contents.as_bytes())?;
+        // En eksisterende fil beholder gamle rettigheter ved åpning, så sett dem eksplisitt.
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::File::create(path)?.write_all(contents.as_bytes())?;
+    }
+    Ok(())
+}
+
 /// Lager (eller gjenbruker) cert.pem og key.pem i `dir`. Gjenbruker bare hvis IP-en er den samme.
 pub fn ensure_self_signed(dir: &Path, ip: IpAddr, regenerate: bool) -> Result<(PathBuf, PathBuf)> {
     fs::create_dir_all(dir).with_context(|| format!("kunne ikke lage {}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    }
     let cert_path = dir.join("cert.pem");
     let key_path = dir.join("key.pem");
     let ip_path = dir.join("ip.txt");
@@ -56,7 +88,7 @@ pub fn ensure_self_signed(dir: &Path, ip: IpAddr, regenerate: bool) -> Result<(P
     let key = KeyPair::generate()?;
     let cert = params.self_signed(&key)?;
     fs::write(&cert_path, cert.pem())?;
-    fs::write(&key_path, key.serialize_pem())?;
+    write_private(&key_path, &key.serialize_pem())?;
     fs::write(&ip_path, ip.to_string())?;
     eprintln!("Lagde nytt selvsignert sertifikat for {ip} i {}", dir.display());
     Ok((cert_path, key_path))

@@ -23,7 +23,7 @@ Du trenger Rust (`cargo`). Fra denne mappen:
 cargo run --release
 ```
 
-Første gang lages et selvsignert sertifikat for maskinens wifi-adresse i mappen `certs/`. Det gjenbrukes til IP-en endrer seg. Terminalen viser:
+Første gang lages et selvsignert sertifikat for maskinens wifi-adresse i `~/.salmestar/spike-certs/` (utenfor repoet, nøkkelen får rettigheter 0600; bytt mappe med `--cert-dir`). Det gjenbrukes til IP-en endrer seg. Terminalen viser:
 
 - hjelpesiden `http://<ip>:7080` og en **QR-kode** til den
 - testsiden `https://<ip>:7443`
@@ -35,6 +35,7 @@ Valg:
 | --- | --- |
 | `--ip 192.168.8.2` | Bruk denne adressen, hvis programmet velger feil nettverkskort |
 | `--regenerate` | Lag nytt sertifikat |
+| `--cert-dir mappe` | Hvor det selvsignerte sertifikatet og nøkkelen lagres (standard `~/.salmestar/spike-certs`) |
 | `--quiet` | Én sammendragslinje i sekundet i stedet for én linje per pakke |
 | `--cert fil.pem --key nokkel.pem --host navn.sundaysuite.app` | Ekte sertifikat, transport (c) |
 
@@ -74,6 +75,18 @@ Enveistallene bruker klokkesynken, så de har en feilmargin på omtrent halve ru
 
 Tonehøyden regnes på mobilen (pitchy i en AudioWorklet, vindu 2048 samples, ny måling ca. hvert 21. ms), og ekko-demping, støyfjerning og autoforsterkning er slått av.
 
+### Terskler: disse må mobilklienten i bølge 2 bruke
+
+Testsiden bruker de samme portene som Encores `PitchDetector` (`crates/encore-core/src/pitch/mod.rs`). Under dem sendes `midi: null`:
+
+| Port | Verdi |
+| --- | --- |
+| Klarhet (McLeod) | ≥ 0,48 |
+| Frekvens | 75–950 Hz |
+| RMS over hele vinduet (regnes selv) | ≥ 0,0055 |
+
+RMS må regnes selv: pitchys `minVolumeDecibels` regner `10^(dB/10)` i stedet for `10^(dB/20)` og virker derfor i praksis ikke. Portene ligger øverst i `worklet-src/pitch-worklet.src.js`.
+
 ## 3. Utfyllingstabell
 
 Skriv *virker* / *virker ikke* / *ustabil*, deretter enveis snitt i ms og en merknad (feilmelding, hva som skjedde). Én rad per enhet. Kopier tabellen og send den til koordinatoren.
@@ -110,10 +123,12 @@ Eksempel med [lego](https://go-acme.github.io/lego/) og Cloudflare som DNS-lever
 ```bash
 brew install lego
 export CLOUDFLARE_DNS_API_TOKEN=…   # token med «Edit zone DNS» for sundaysuite.app
-lego --email deg@example.no --dns cloudflare --domains salme.sundaysuite.app run
+lego --path ~/.salmestar/lego --email deg@example.no --dns cloudflare --domains salme.sundaysuite.app run
 ```
 
-Filene havner i `.lego/certificates/`: `salme.sundaysuite.app.crt` (hele kjeden) og `salme.sundaysuite.app.key`. Sertifikatet varer 90 dager.
+**Bruk alltid `--path` utenfor repoet.** Mappen inneholder privatnøkkelen til sertifikatet og ACME-kontonøkkelen, og repoet er offentlig. (`.gitignore` stopper `*.key`, `*.pem`, `*.crt` og `.lego/` som siste sikring, men ikke stol på den alene.)
+
+Filene havner i `~/.salmestar/lego/certificates/`: `salme.sundaysuite.app.crt` (hele kjeden) og `salme.sundaysuite.app.key`. Sertifikatet varer 90 dager.
 
 (`acme.sh --issue --dns dns_cf -d salme.sundaysuite.app` og `certbot` med DNS-plugin gjør det samme.)
 
@@ -137,8 +152,8 @@ Ting som kan stjele navneoppslaget: mobilens «privat DNS»/DoH (Android) og iCl
 
 ```bash
 cargo run --release -- \
-  --cert .lego/certificates/salme.sundaysuite.app.crt \
-  --key .lego/certificates/salme.sundaysuite.app.key \
+  --cert ~/.salmestar/lego/certificates/salme.sundaysuite.app.crt \
+  --key ~/.salmestar/lego/certificates/salme.sundaysuite.app.key \
   --host salme.sundaysuite.app
 ```
 
@@ -149,6 +164,10 @@ QR-koden og lenkene bruker da navnet. Kjør deretter punkt 2 for både (a) og (b
 - Privatnøkkelen til sertifikatet må ligge på alle verts-PC-er. Er den med i selve appen, kan Let's Encrypt tilbakekalle sertifikatet hvis nøkkelen offentliggjøres. Alternativ: hver vert henter eget sertifikat (krever internett første gang), eller vi lager et eget lokalt sertifikatutsteder-opplegg.
 - Sertifikatet må fornyes hvert 90. dag. Appen kan ikke regne med internett.
 - Skolenett uten mulighet til å endre DNS: navnet kan ikke peke til PC-en. Da faller vi tilbake til (b).
+
+### 5.5 Mulig reserve hvis (a)–(c) alle feiler på iPhone
+
+Egen lokal sertifikatutsteder (CA): verten lager en CA og signerer tjenersertifikatet med den, og brukeren installerer og stoler på CA-profilen på telefonen (Innstillinger → Generelt → Om → Sertifikatinnstillinger). Er **ikke** bygget; det krever steg i telefonens innstillinger, så det er siste utvei.
 
 ## Feilsøking
 
@@ -165,6 +184,6 @@ QR-koden og lenkene bruker da navnet. Kjør deretter punkt 2 for både (a) og (b
 
 - `src/main.rs`: axum-ruter, begge transporter, ping/pong og forsinkelsesmåling. `src/cert.rs`: rcgen, valg av IP og QR.
 - `static/`: `index.html` og `app.js` (testsiden), `help.html` (hjelpesiden), `pitch-worklet.js` (**ferdig bygget**, sjekket inn).
-- Pitchy (MIT) og fft.js (MIT) er bundlet inn i `static/pitch-worklet.js` fra `worklet-src/`. Bygg på nytt med `cd worklet-src && npm install && npm run build`. Dette trengs bare hvis worklet-koden endres. Alt er innebygd i binæren, så den kjører uten filer ved siden av.
+- Pitchy (MIT) og fft.js (MIT) er bundlet inn i `static/pitch-worklet.js` fra `worklet-src/`. Lisensteksten ligger i `static/LICENSES.txt`. Bygg på nytt med `cd worklet-src && npm install && npm run build`. Dette trengs bare hvis worklet-koden endres. Alt er innebygd i binæren, så den kjører uten filer ved siden av.
 - Meldingsformene er `ClientMessage`/`ServerMessage` fra `crates/salmestar-protocol` (`ping`/`pong`/`frames`), med tre tillegg som bare gjelder testen: `hello` (enhetsinfo), `seq` i `frames` og `ack` (kvittering med forsinkelse).
 - Klokkesynk: median av 10 ping/pong ved start og et nytt ping hvert 5. sekund (sist 10 gjelder). `t` i hver frame er mobilens tid pluss median-offset, trukket tilbake til vinduets midtpunkt (ca. 21 ms).

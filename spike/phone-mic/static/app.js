@@ -294,7 +294,8 @@ async function startMic(s) {
   s.node.port.onmessage = (ev) => {
     const { hz, clarity, rms, windowMs } = ev.data;
     const tClient = performance.now() - windowMs;
-    const midi = hz > 0 && clarity >= 0.6 ? 69 + 12 * Math.log2(hz / 440) : null;
+    // Portene (klarhet, 75–950 Hz, RMS) ligger i worklet-koden; hz = 0 betyr ingen tone.
+    const midi = hz > 0 ? 69 + 12 * Math.log2(hz / 440) : null;
     pushFrame(s, midi, clarity, rms, tClient);
   };
 }

@@ -56,9 +56,10 @@ struct Args {
     /// Vertsnavn i ekte sertifikat, f.eks. salme.sundaysuite.app. Brukes i QR-kode og lenker.
     #[arg(long)]
     host: Option<String>,
-    /// Mappe for det selvsignerte sertifikatet.
-    #[arg(long, default_value = "certs")]
-    cert_dir: PathBuf,
+    /// Mappe for det selvsignerte sertifikatet og nøkkelen. Standard: ~/.salmestar/spike-certs
+    /// (utenfor repoet, så nøkkelen aldri havner i git).
+    #[arg(long)]
+    cert_dir: Option<PathBuf>,
     /// Lag nytt selvsignert sertifikat selv om det gamle passer.
     #[arg(long)]
     regenerate: bool,
@@ -101,6 +102,12 @@ enum ServerMsg {
     Ack { seq: Option<u32>, count: usize, last_ms: f64, mean_ms: f64, max_ms: f64, host_time: f64 },
 }
 
+/// Fjerner kontrolltegn (ANSI-escapes, linjeskift, osv.) og kutter lengden på tekst fra klienter
+/// før den skrives til terminalen, slik at en enhet på nettet ikke kan styre utskriften.
+fn clean(s: &str, max: usize) -> String {
+    s.chars().take(max).map(|c| if c.is_control() { '?' } else { c }).collect()
+}
+
 struct AppState {
     start: Instant,
     quiet: bool,
@@ -128,14 +135,18 @@ impl AppState {
         let msg: ClientMsg = match serde_json::from_str(text) {
             Ok(m) => m,
             Err(e) => {
-                eprintln!("[{label}] ugyldig melding ({e}): {}", text.chars().take(120).collect::<String>());
+                eprintln!("[{label}] ugyldig melding ({}): {}", clean(&e.to_string(), 200), clean(text, 120));
                 return vec![];
             }
         };
         let now = self.host_ms();
         match msg {
             ClientMsg::Hello { ua, transport: t, sample_rate } => {
-                eprintln!("[{label}] KLIENT TILKOBLET via {t}. Enhet: {ua}. Samplerate: {sample_rate:?}");
+                eprintln!(
+                    "[{label}] KLIENT TILKOBLET via {}. Enhet: {}. Samplerate: {sample_rate:?}",
+                    clean(&t, 80),
+                    clean(&ua, 300)
+                );
                 vec![]
             }
             ClientMsg::Ping { id, client_sent } => {
@@ -169,7 +180,7 @@ impl AppState {
                 s.frames += frames.len() as u32;
                 s.sum_ms += mean_ms;
                 s.max_ms = s.max_ms.max(max_ms);
-                if self.quiet && s.last_print.map_or(true, |t| t.elapsed() >= Duration::from_secs(1)) {
+                if self.quiet && s.last_print.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
                     eprintln!(
                         "[{label} {transport}] {} pakker, {} frames, snittforsinkelse {:.1} ms, maks {:.1} ms",
                         s.packets,
@@ -231,7 +242,7 @@ async fn sse_handler(
     State(st): State<Shared>,
 ) -> Sse<impl futures_util::Stream<Item = Result<Event, std::convert::Infallible>>> {
     let (tx, rx) = mpsc::unbounded_channel::<String>();
-    eprintln!("[{}] SSE-strøm åpnet (klient {})", addr.ip(), q.client);
+    eprintln!("[{}] SSE-strøm åpnet (klient {})", addr.ip(), clean(&q.client, 40));
     let _ = tx.send(r#"{"type":"sseOpen"}"#.to_string());
     st.sse.lock().unwrap().insert(q.client, tx);
     let stream = UnboundedReceiverStream::new(rx).map(|s| Ok(Event::default().data(s)));
@@ -262,7 +273,7 @@ async fn post_handler(
             StatusCode::NO_CONTENT
         }
         None => {
-            eprintln!("[{label}] POST uten åpen SSE-strøm (klient {})", q.client);
+            eprintln!("[{label}] POST uten åpen SSE-strøm (klient {})", clean(&q.client, 40));
             StatusCode::CONFLICT
         }
     }
@@ -271,7 +282,7 @@ async fn post_handler(
 /// Siden sender feilmeldinger hit, så de havner i terminalen uten utviklerverktøy.
 async fn log_handler(ConnectInfo(addr): ConnectInfo<SocketAddr>, body: String) -> StatusCode {
     for line in body.lines().take(50) {
-        eprintln!("[{} side] {}", addr.ip(), line.chars().take(400).collect::<String>());
+        eprintln!("[{} side] {}", addr.ip(), clean(line, 400));
     }
     StatusCode::NO_CONTENT
 }
@@ -333,7 +344,8 @@ async fn main() -> Result<()> {
             axum_server::tls_rustls::RustlsConfig::from_pem_file(c, k).await.context("kunne ikke lese --cert/--key")?
         }
         _ => {
-            let (c, k) = cert::ensure_self_signed(&args.cert_dir, ip, args.regenerate)?;
+            let dir = args.cert_dir.clone().unwrap_or_else(cert::default_cert_dir);
+            let (c, k) = cert::ensure_self_signed(&dir, ip, args.regenerate)?;
             axum_server::tls_rustls::RustlsConfig::from_pem_file(c, k).await?
         }
     };
@@ -381,4 +393,20 @@ async fn main() -> Result<()> {
     let app = app_routes("/").with_state(st).into_make_service_with_connect_info::<SocketAddr>();
     axum_server::bind_rustls(https_addr, tls).serve(app).await.context("HTTPS-serveren stoppet")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean;
+
+    #[test]
+    fn clean_removes_control_characters() {
+        assert_eq!(clean("a\x1b[31mrød\x1b[0m\r\nb\x07", 100), "a?[31mrød?[0m??b?");
+        assert!(!clean("\u{9b}31m\x7f", 100).chars().any(|c| c.is_control()));
+    }
+
+    #[test]
+    fn clean_truncates() {
+        assert_eq!(clean("abcdef", 3), "abc");
+    }
 }
