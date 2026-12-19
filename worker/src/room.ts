@@ -19,13 +19,36 @@ const DEFAULT_RATE_PER_SEC = 60;
 /** Når et lukket rom ryddes helt bort (ms). Så lenge svarer det roomClosed. */
 const CLOSED_KEEP_MS = 10 * 60 * 1000;
 
-type Attachment = { role: "host" } | { role: "player"; conn: string; gone?: true };
+/** `at` = sist vi hørte fra tilkoblingen (ms). `gone` = vi har allerede meldt den borte. */
+type Attachment =
+  | { role: "host"; at: number; gone?: true }
+  | { role: "player"; conn: string; at: number; gone?: true };
+
+/** Tilkoblinger som har vært stille så lenge regnes som døde (klienter sender "ping" hvert 25. sekund). */
+const DEAD_AFTER_MS = 75_000;
 
 const TYPES_FROM_PLAYER = new Set(["join", "ping", "frames"]);
+
+/** Bare de tre meldingstypene en mobil har lov til å sende, med en grov sjekk av formen. Resten droppes. */
+function validFromPlayer(msg: unknown): msg is ClientMessage {
+  if (!msg || typeof msg !== "object") return false;
+  const m = msg as { type?: unknown; frames?: unknown; id?: unknown; protocolVersion?: unknown };
+  if (typeof m.type !== "string" || !TYPES_FROM_PLAYER.has(m.type)) return false;
+  if (m.type === "frames") return Array.isArray(m.frames);
+  if (m.type === "ping") return typeof m.id === "number";
+  return typeof m.protocolVersion === "number";
+}
 
 export class Room extends DurableObject<Env> {
   /** Ratebegrensning per tilkobling. Nullstilles av dvale, og det er greit. */
   private windows = new WeakMap<WebSocket, { start: number; count: number }>();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Keepalive uten å vekke objektet: klienten sender teksten "ping" (ikke JSON) og får "pong".
+    // Svaret teller som levetegn (getWebSocketAutoResponseTimestamp), se sweepDead.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
 
   // ---------- HTTP ----------
 
@@ -47,9 +70,11 @@ export class Room extends DurableObject<Env> {
     const closed = kv.get<boolean>("closed") === true;
 
     if (role === "host") {
-      // Feil token avvises før oppgradering, uten å røpe om rommet finnes.
-      const given = url.searchParams.get("token") ?? "";
-      if (!isValidRoomCode(code) || !token || closed || !tokensEqual(given, token)) {
+      // Tokenet ligger i Sec-WebSocket-Protocol (["salmestar", "token.<token>"]), aldri i URL-en,
+      // siden URL-er havner i logger. Feil token avvises før oppgradering, uten å røpe om rommet finnes.
+      const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "").split(",").map((p) => p.trim());
+      const given = offered.find((p) => p.startsWith("token."))?.slice("token.".length) ?? "";
+      if (!offered.includes("salmestar") || !isValidRoomCode(code) || !token || closed || !tokensEqual(given, token)) {
         return new Response("forbidden", { status: 403 });
       }
       return this.acceptHost(code);
@@ -69,8 +94,13 @@ export class Room extends DurableObject<Env> {
 
   // ---------- Tilkoblinger ----------
 
-  private acceptHost(code: string): Response {
-    // Én vert om gangen: en ny tilkobling erstatter den gamle.
+  /**
+   * Én vert om gangen: en ny tilkobling erstatter den gamle, som lukkes med kode 4000 («replaced»).
+   * Vertsklienten må IKKE koble til automatisk på nytt når den ser 4000: da har en annen fane eller
+   * enhet overtatt rommet, og to faner ville slått hverandre ut i det uendelige.
+   */
+  private async acceptHost(code: string): Promise<Response> {
+    await this.sweepDead();
     for (const old of this.ctx.getWebSockets("host")) {
       try {
         old.close(4000, "replaced");
@@ -80,20 +110,21 @@ export class Room extends DurableObject<Env> {
     }
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
-    server.serializeAttachment({ role: "host" } satisfies Attachment);
+    server.serializeAttachment({ role: "host", at: Date.now() } satisfies Attachment);
     // Gamle verts-sockets er lukket over, men kan fortsatt stå i listen til lukkingen er ferdig.
     this.ctx.acceptWebSocket(server, ["host"]);
 
     this.ctx.storage.kv.delete("hostGoneAt");
-    void this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAlarm();
 
     const conns = this.playerSockets().map(([, conn]) => conn);
     this.sendToHost(server, { type: "ready", code, conns });
     this.broadcastPlayers({ type: "hostStatus", connected: true });
-    return new Response(null, { status: 101, webSocket: client });
+    return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": "salmestar" } });
   }
 
-  private acceptPlayer(early: RejectCode | null): Response {
+  private async acceptPlayer(early: RejectCode | null): Promise<Response> {
+    if (!early) await this.sweepDead();
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
 
@@ -108,7 +139,7 @@ export class Room extends DurableObject<Env> {
     }
 
     const conn = randomConnId();
-    server.serializeAttachment({ role: "player", conn } satisfies Attachment);
+    server.serializeAttachment({ role: "player", conn, at: Date.now() } satisfies Attachment);
     this.ctx.acceptWebSocket(server, [`p:${conn}`]);
     server.send(JSON.stringify({ type: "hostStatus", connected: this.hostSocket() !== null } satisfies ServerMessage));
     this.notifyHost({ type: "playerConnected", conn });
@@ -120,6 +151,7 @@ export class Room extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer): Promise<void> {
     const att = ws.deserializeAttachment() as Attachment | null;
     if (!att) return;
+    this.touch(ws, att);
 
     const size = typeof data === "string" ? new TextEncoder().encode(data).byteLength : data.byteLength;
     if (size > MAX_MESSAGE_BYTES) return this.tooMuchTraffic(ws, att);
@@ -134,7 +166,7 @@ export class Room extends DurableObject<Env> {
     } catch {
       return;
     }
-    if (!msg || typeof msg !== "object" || !TYPES_FROM_PLAYER.has(msg.type)) return;
+    if (!validFromPlayer(msg)) return;
     if (msg.type === "join" && msg.protocolVersion !== PROTOCOL_VERSION) {
       this.reject(ws, "wrongVersion");
       return;
@@ -163,8 +195,9 @@ export class Room extends DurableObject<Env> {
   private async afterDisconnect(ws: WebSocket): Promise<void> {
     const att = ws.deserializeAttachment() as Attachment | null;
     if (!att) return;
+    if (att.gone) return; // allerede meldt (reject, kick eller sweepDead)
     if (att.role === "player") {
-      if (!att.gone) this.notifyHost({ type: "playerDisconnected", conn: att.conn });
+      this.notifyHost({ type: "playerDisconnected", conn: att.conn });
       return;
     }
     // Verts-socket: er det en annen (nyere) vert igjen, skjer det ingenting.
@@ -251,6 +284,46 @@ export class Room extends DurableObject<Env> {
       }
     }
     await this.ctx.storage.setAlarm(Date.now() + CLOSED_KEEP_MS);
+  }
+
+  // ---------- Levetegn ----------
+
+  private deadAfter(): number {
+    const o = this.env.DEAD_AFTER_MS_OVERRIDE;
+    return o !== undefined ? Number(o) : DEAD_AFTER_MS;
+  }
+
+  /** Husk at vi hørte fra tilkoblingen. Skrives sjelden, siden frames kommer ti ganger i sekundet. */
+  private touch(ws: WebSocket, att: Attachment): void {
+    const now = Date.now();
+    if (now - att.at > Math.min(5000, this.deadAfter() / 4)) ws.serializeAttachment({ ...att, at: now });
+  }
+
+  /**
+   * Rydder bort tilkoblinger som har vært helt stille (ingen melding, ingen "ping") lenger enn fristen.
+   * Telefoner som mister nettet lukker ofte aldri socketen, og slike spøkelser skal ikke ta plass
+   * mot MAX_PLAYERS_PER_ROOM eller holde rommet i live med en «vert» som er borte.
+   */
+  private async sweepDead(): Promise<void> {
+    const now = Date.now();
+    const limit = this.deadAfter();
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as Attachment | null;
+      if (!att || att.gone || ws.readyState !== WebSocket.OPEN) continue;
+      const lastAuto = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0;
+      if (now - Math.max(att.at, lastAuto) <= limit) continue;
+      ws.serializeAttachment({ ...att, gone: true });
+      try {
+        ws.close(1001, "timeout");
+      } catch {
+        /* allerede lukket */
+      }
+      if (att.role === "player") this.notifyHost({ type: "playerDisconnected", conn: att.conn });
+      else if (this.hostSocket(ws) === null && this.ctx.storage.kv.get("closed") !== true) {
+        await this.markHostGone();
+        this.broadcastPlayers({ type: "hostStatus", connected: false });
+      }
+    }
   }
 
   // ---------- Hjelpere ----------

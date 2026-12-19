@@ -40,6 +40,7 @@ const colorOf = new Map();
 let packets = 0;
 let ws = null;
 let room = null;
+let keepalive = null;
 
 async function create() {
   $("create").disabled = true;
@@ -58,14 +59,26 @@ async function create() {
 
 function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/api/rooms/${room.code}/host?token=${room.hostToken}`);
-  ws.onopen = () => { $("status").textContent = "koblet til reléet"; $("status").className = "ok"; };
+  // Vertstokenet sendes som under-protokoll, ikke i URL-en.
+  ws = new WebSocket(`${proto}://${location.host}/api/rooms/${room.code}/host`, ["salmestar", "token." + room.hostToken]);
+  ws.onopen = () => {
+    $("status").textContent = "koblet til reléet"; $("status").className = "ok";
+    clearInterval(keepalive);
+    keepalive = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 25000); // relé svarer "pong"
+  };
   ws.onclose = (e) => {
+    clearInterval(keepalive);
+    if (e.code === 4000) {
+      // Kode 4000: en annen fane har overtatt rommet. Ikke koble til igjen, ellers slår fanene hverandre ut.
+      $("status").textContent = "rommet er overtatt av en annen fane";
+      $("status").className = "bad";
+      return;
+    }
     $("status").textContent = `brutt (${e.code}), kobler til igjen …`;
     $("status").className = "bad";
     setTimeout(connect, 1000);
   };
-  ws.onmessage = (ev) => onRelay(JSON.parse(ev.data));
+  ws.onmessage = (ev) => { if (ev.data !== "pong") onRelay(JSON.parse(ev.data)); };
 }
 
 function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
@@ -89,6 +102,7 @@ function onRelay(m) {
 function onPlayer(conn, msg, now) {
   if (msg.type === "join") {
     send({ type: "toPlayer", conn, msg: { type: "welcome", protocolVersion: msg.protocolVersion,
+      rejoinKey: crypto.randomUUID(),
       player: { id: conn, name: msg.name, color: msg.color, avatar: msg.avatar, source: { kind: "phone" }, latencyMs: 0, connected: true } } });
   } else if (msg.type === "ping") {
     send({ type: "toPlayer", conn, msg: { type: "pong", id: msg.id, clientSent: msg.clientSent, hostTime: now } });
@@ -98,6 +112,8 @@ function onPlayer(conn, msg, now) {
     if (typeof msg.sentAt === "number") push(stats.net, now - msg.sentAt);
     const arr = points.get(conn) || [];
     for (const f of msg.frames) {
+      // Verten stoler ikke på playerId fra mobilen; spilleren er den som hører til conn.
+      f.playerId = conn;
       push(stats.tot, now - f.t);
       arr.push({ t: f.t, midi: f.midi });
     }
