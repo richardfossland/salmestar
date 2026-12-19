@@ -26,6 +26,9 @@ importers:
       '@preact/signals':
         specifier: ^2.0.0
         version: 2.12.0(preact@10.29.8)
+      '@salmestar/audio-web':
+        specifier: workspace:*
+        version: link:../../packages/audio-web
       '@salmestar/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol

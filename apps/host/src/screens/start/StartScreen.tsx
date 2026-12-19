@@ -1,18 +1,20 @@
 import type { Difficulty, GameMode } from "@salmestar/protocol";
 import { useEffect, useState } from "preact/hooks";
-import { api, type InputChoice, type InputDeviceInfo, type SongSummary } from "../../api";
+import type { InputChoice, InputDeviceInfo, SongSummary } from "../../api";
 import { uiText } from "../../uiText";
+import type { StartBackend } from "./backend";
 import { buildRequest, defaultPlayer, MAX_PLAYERS, type PlayerDraft } from "./setup";
 
 const t = uiText.start;
 const FAKE_LEVELS = [100, 70, 30];
 
 interface Props {
+  backend: StartBackend;
   onStarted: () => void;
 }
 
-/** Fase 1: velg sang, spillere og mikrofon, og start runden. Erstattes av lobby og sangvalg i bølge 2. */
-export function StartScreen({ onStarted }: Props) {
+/** Velg sang, spillere og mikrofon, og start runden. Erstattes av lobby og sangvalg senere. */
+export function StartScreen({ backend, onStarted }: Props) {
   const [songs, setSongs] = useState<SongSummary[] | null>(null);
   const [inputs, setInputs] = useState<InputDeviceInfo[]>([]);
   const [songDir, setSongDir] = useState<string>("");
@@ -23,11 +25,11 @@ export function StartScreen({ onStarted }: Props) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.listSongs().then((s) => {
+    backend.listSongs().then((s) => {
       setSongs(s);
       if (s[0]) setSongDir(s[0].dir);
     }, (e) => setError(String(e)));
-    api.listInputs().then(setInputs, (e) => setError(String(e)));
+    backend.listInputs().then(setInputs, (e) => setError(String(e)));
   }, []);
 
   const song = songs?.find((s) => s.dir === songDir);
@@ -40,10 +42,11 @@ export function StartScreen({ onStarted }: Props) {
     setError(null);
     const mode: GameMode = singAlong ? "singAlong" : "duel";
     try {
-      await api.start(buildRequest(song, players, difficulty, mode));
+      // Kalles direkte fra klikket: nettleseren lager lydkonteksten før første await.
+      await backend.start(buildRequest(song, players, difficulty, mode, backend.hostLatencyMs));
       onStarted();
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   };
@@ -53,7 +56,7 @@ export function StartScreen({ onStarted }: Props) {
       <h1>SalmeStar</h1>
       <section>
         <h2>{t.overskrift}</h2>
-        {songs && songs.length === 0 && <p>{t.ingenSanger}</p>}
+        {songs && songs.length === 0 && <p>{backend.channels ? t.ingenSanger : t.ingenSangerWeb}</p>}
         <ul class="songs">
           {songs?.map((s) => (
             <li key={s.dir}>
@@ -107,7 +110,7 @@ export function StartScreen({ onStarted }: Props) {
                 </option>
               ))}
             </select>
-            {p.input.kind === "host" && (
+            {p.input.kind === "host" && backend.channels && (
               <label>
                 {t.kanal}{" "}
                 <select

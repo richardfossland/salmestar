@@ -27,15 +27,14 @@ export function defaultPlayer(index: number): PlayerDraft {
   };
 }
 
-/** Standard inngangsforsinkelse før kalibrering finnes (planen: 30 ms på vert). */
-const HOST_LATENCY_MS = 30;
-
 /** Lager forespørselen til `game_start`. Stemmevalg brukes bare på duett og ikke i allsang. */
 export function buildRequest(
   song: SongSummary,
   players: PlayerDraft[],
   difficulty: Difficulty,
   mode: GameMode,
+  /** Restforsinkelse for vertens mikrofon før kalibrering (se `StartBackend.hostLatencyMs`). */
+  hostLatencyMs = 30,
 ): StartRequest {
   const duet = song.parts.length > 1 && mode !== "singAlong";
   return {
@@ -49,7 +48,7 @@ export function buildRequest(
         color: p.color,
         avatar: p.avatar,
         trackIndex: duet ? Math.min(p.trackIndex, song.parts.length - 1) : 0,
-        latencyMs: p.input.kind === "host" ? HOST_LATENCY_MS : 0,
+        latencyMs: p.input.kind === "host" ? hostLatencyMs : 0,
         input: p.input,
       }),
     ),

@@ -50,11 +50,7 @@ export interface WebFeedOptions {
   setInterval?: (fn: () => void, ms: number) => () => void;
 }
 
-/**
- * `kind: "web"` må legges til i `GameFeed.kind` i `types.ts` (koordinatorens fil) før feeden
- * kan tildeles `GameFeed` uten cast.
- */
-export interface WebFeed extends Omit<GameFeed, "kind"> {
+export interface WebFeed extends GameFeed {
   readonly kind: "web";
   /** Kjører én tikk nå (brukes av tidtakeren og av tester). */
   step(): void;

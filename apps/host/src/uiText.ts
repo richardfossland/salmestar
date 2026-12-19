@@ -13,4 +13,5 @@ export const uiText = {
   /** Sangvalg og oppsett før runden. */
   start: ui.start,
   falskSanger: (prosent: number): string => ui.start.falskSanger.replace("{n}", String(prosent)),
+  mikrofonNavn: (n: number): string => ui.start.mikrofonNavn.replace("{n}", String(n)),
 };

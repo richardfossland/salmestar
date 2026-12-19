@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@preact/signals": "^2.0.0",
+    "@salmestar/audio-web": "workspace:*",
     "@salmestar/protocol": "workspace:*",
     "@tauri-apps/api": "^2.13.0",
     "pixi.js": "^8.24.0",

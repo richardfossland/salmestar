@@ -6,6 +6,7 @@ import type { GameFeed } from "./types";
 export type { GameFeed, HostEventHandler } from "./types";
 export { createFakeFeed, type FakeFeed } from "./fakeFeed";
 export { createTauriFeed, isTauri } from "./tauriFeed";
+export { createWebFeed, type WebFeed, type FrameSource, type ScoringEngine } from "./webFeed";
 export { SCENARIOS, SCENARIO_IDS, type ScenarioId } from "./demoSongs";
 
 /**

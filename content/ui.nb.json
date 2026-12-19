@@ -31,6 +31,14 @@
     "start": "Syng!",
     "starter": "Starter …",
     "avslutt": "Til sangvalg",
-    "allsang": "Allsang (alle synger sammen)"
+    "allsang": "Allsang (alle synger sammen)",
+    "ingenSangerWeb": "Fant ingen sanger.",
+    "standardMikrofon": "Mikrofonen på denne maskinen",
+    "mikrofonNavn": "Mikrofon {n}",
+    "mikrofonNektet": "Nettleseren fikk ikke bruke mikrofonen. Gi tillatelse (ikonet i adressefeltet) og prøv igjen.",
+    "ingenMikrofon": "Fant ingen mikrofon på denne maskinen.",
+    "mikrofonOpptatt": "Mikrofonen er i bruk av et annet program.",
+    "ukjentSang": "Fant ikke sangen. Last siden på nytt.",
+    "startFeilet": "Runden kunne ikke starte: {feil}"
   }
 }
