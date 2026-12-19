@@ -24,7 +24,7 @@ function fakeEngine() {
   return { engine, calls, received };
 }
 
-function setup() {
+function setup(graceMs = 0) {
   const e = fakeEngine();
   let push: (f: readonly PitchFrame[]) => void = () => {};
   let unsubscribed = false;
@@ -40,6 +40,8 @@ function setup() {
     createEngine: () => e.engine,
     frames,
     clock: { songMs: () => now },
+    tickMs: 100,
+    graceMs,
     setInterval: () => () => (timerStopped = true),
   });
   const got: HostEvent[] = [];
@@ -93,6 +95,7 @@ describe("webFeed", () => {
       createEngine: () => e.engine,
       frames: { subscribe: () => () => {} },
       clock: { songMs: () => 10, hasEnded: () => ended },
+      graceMs: 0,
       setInterval: () => () => {},
     });
     feed.subscribe(() => {});
@@ -101,6 +104,22 @@ describe("webFeed", () => {
     ended = true;
     feed.step();
     expect(feed.finished).toBe(true);
+  });
+
+  it("venter graceMs etter sangslutt, så sene mobilframes teller på siste note", () => {
+    const s = setup(300);
+    s.feed.subscribe((ev) => s.got.push(ev));
+    s.setNow(1000);
+    s.feed.step(); // slutt oppdaget, 0 ms
+    s.feed.step(); // 100 ms
+    const late: PitchFrame = { playerId: "p1", t: 990, midi: 60, clarity: 0.9, rms: 0.2 };
+    s.push([late]); // kommer ~200 ms for sent
+    s.feed.step(); // 200 ms
+    expect(s.feed.finished).toBe(false);
+    expect(s.e.received).toContainEqual(late);
+    s.feed.step(); // 300 ms
+    expect(s.feed.finished).toBe(true);
+    expect(s.got.at(-1)?.type).toBe("finished");
   });
 
   it("senere lyttere får songLoaded, og siste avmelding frigjør motoren", () => {

@@ -31,7 +31,17 @@ pub struct Engine {
     song_loaded: HostEvent,
     /// Frames som ikke er nådd av klokka ennå.
     queue: Vec<PitchFrame>,
+    /// Sangklokka ved siste `tick`.
+    last_tick_ms: f64,
+    /// Se [`MAX_FUTURE_MS`]. Uendelig i simuleringer der hele sangen legges i køen på forhånd.
+    future_limit_ms: f64,
 }
+
+/// Frames stemplet lenger fram enn dette (ms) foran sangklokka forkastes (feil klokkesynk
+/// eller en mobil som jukser), så køen ikke vokser og alt havner på `finish`.
+pub const MAX_FUTURE_MS: f64 = 5_000.0;
+/// Øvre grense for køen. Fire mobiler à 50 frames/s er 200 frames i sekundet.
+pub const MAX_QUEUE: usize = 20_000;
 
 impl Engine {
     /// `song_txt`: UltraStar-teksten uendret. `meta_json`: `salmestar.json`. `config_json`: [`RoundConfig`].
@@ -56,6 +66,8 @@ impl Engine {
                 lanes: config.lanes,
             },
             queue: Vec::new(),
+            last_tick_ms: 0.0,
+            future_limit_ms: MAX_FUTURE_MS,
         })
     }
 
@@ -64,8 +76,22 @@ impl Engine {
         &self.song_loaded
     }
 
+    /// Legger en frame i køen. Frames med ugyldig tid, langt fram i tid, eller når køen er
+    /// full, forkastes stille.
     pub fn push_frame(&mut self, frame: PitchFrame) {
+        if !frame.t.is_finite()
+            || frame.t > self.last_tick_ms + self.future_limit_ms
+            || self.queue.len() >= MAX_QUEUE
+        {
+            return;
+        }
         self.queue.push(frame);
+    }
+
+    /// Slår av grensen for frames langt fram i tid. Bare for tester og simuleringer der hele
+    /// sangens frames legges i køen før klokka går; aldri for frames fra nettet.
+    pub fn allow_future_frames(&mut self) {
+        self.future_limit_ms = f64::INFINITY;
     }
 
     pub fn set_latency(&mut self, player_id: &str, latency_ms: f64) {
@@ -75,6 +101,9 @@ impl Engine {
     /// Behandler alle køede frames med `t <= song_ms`, i tidsrekkefølge (stabilt per spiller),
     /// og gir hendelsene. Sangklokka sendes ikke ut her; det er skjermens egen sak (`Tick`).
     pub fn tick(&mut self, song_ms: f64) -> Vec<HostEvent> {
+        if song_ms.is_finite() && song_ms > self.last_tick_ms {
+            self.last_tick_ms = song_ms;
+        }
         if self.queue.is_empty() {
             return Vec::new();
         }
@@ -304,6 +333,7 @@ mod tests {
         direct_events.extend(direct.finish());
 
         let mut engine = Engine::new(&txt, &meta, &config(&lanes)).unwrap();
+        engine.allow_future_frames();
         let mut wasm_events = Vec::new();
         for f in &frames {
             engine.push_frame(f.clone());
@@ -327,6 +357,7 @@ mod tests {
         let lanes = [lane("p1", 0), lane("p2", 1)];
         let song = parse_ultrastar_txt(&txt).unwrap();
         let mut engine = Engine::new(&txt, &meta, &config(&lanes)).unwrap();
+        engine.allow_future_frames();
         for (i, lane) in lanes.iter().enumerate() {
             for f in perfect().frames(&song, i, &lane.player.id) {
                 engine.push_frame(f);
@@ -349,6 +380,7 @@ mod tests {
         let (txt, meta) = dev_song("duett-test");
         let lanes = [lane("p1", 0), lane("p2", 1)];
         let mut engine = Engine::new(&txt, &meta, &config(&lanes)).unwrap();
+        engine.allow_future_frames();
         for (i, acc) in [0.7_f32, 0.4].into_iter().enumerate() {
             for f in fake_frames(&txt, i, &lanes[i].player.id, acc, 40.0, 3 + i as u64).unwrap() {
                 engine.push_frame(f);
@@ -392,5 +424,21 @@ mod tests {
         let (txt, meta) = dev_song("skala-test");
         let engine = Engine::new(&txt, &meta, &config(&[lane("p1", 0)])).unwrap();
         assert!(matches!(engine.song_loaded(), HostEvent::SongLoaded { .. }));
+    }
+
+    #[test]
+    fn frames_far_ahead_of_the_clock_are_dropped() {
+        let (txt, meta) = dev_song("skala-test");
+        let lanes = [lane("p1", 0)];
+        let mut engine = Engine::new(&txt, &meta, &config(&lanes)).unwrap();
+        let frame = |t: f64| PitchFrame { player_id: "p1".into(), t, midi: Some(60.0), clarity: 0.9, rms: 0.2 };
+        engine.push_frame(frame(MAX_FUTURE_MS + 1.0));
+        engine.push_frame(frame(f64::NAN));
+        assert!(engine.queue.is_empty(), "for langt fram eller ugyldig tid skal forkastes");
+        engine.push_frame(frame(MAX_FUTURE_MS - 1.0));
+        assert_eq!(engine.queue.len(), 1);
+        engine.tick(10_000.0);
+        engine.push_frame(frame(10_000.0 + MAX_FUTURE_MS - 1.0));
+        assert_eq!(engine.queue.len(), 1, "grensen følger klokka");
     }
 }
