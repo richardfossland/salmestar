@@ -1,24 +1,16 @@
-import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "preact/hooks";
+import { useMemo } from "preact/hooks";
+import { selectFeed } from "./feed";
+import { DevBar } from "./screens/game/DevBar";
+import { GameScreen } from "./screens/game/GameScreen";
 
-interface AppInfo {
-  version: string;
-  protocolVersion: number;
-}
-
-// Plassholder fra bølge 0. Skjermene (lobby, sangvalg, spill …) kommer i apps/host/src/screens/.
+// Skjermene (lobby, sangvalg, resultat …) kommer i apps/host/src/screens/. Foreløpig vises bare spillskjermen:
+// i Tauri tegner den HostEvent-er fra Rust, i nettleser en falsk sanger (se feed/).
 export function App() {
-  const [info, setInfo] = useState<AppInfo | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    invoke<AppInfo>("app_info").then(setInfo, (e) => setError(String(e)));
-  }, []);
-
+  const feed = useMemo(() => selectFeed(), []);
   return (
-    <main class="title">
-      <h1>SalmeStar</h1>
-      <p>{info ? `Versjon ${info.version} · protokoll ${info.protocolVersion}` : error ?? "Starter …"}</p>
-    </main>
+    <>
+      <GameScreen feed={feed} />
+      {feed.kind === "fake" && <DevBar feed={feed} />}
+    </>
   );
 }

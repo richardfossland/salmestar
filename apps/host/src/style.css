@@ -12,3 +12,29 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 #app { height: 100%; }
 .title, .join { height: 100%; display: grid; place-content: center; text-align: center; }
 h1 { color: var(--glass-gold); font-size: clamp(2.5rem, 8vw, 6rem); margin: 0; }
+
+/* Spillskjermen: PixiJS-lerretet fyller hele vinduet. */
+:root {
+  --text-dim: #a9a79c;
+  --panel: #111733;
+}
+html, body { overflow: hidden; }
+.game-host { position: fixed; inset: 0; }
+.game-host canvas { display: block; }
+
+/* Utviklingsknapper (bare i nettleser med falsk feed). */
+.devbar {
+  position: fixed; top: 8px; right: 8px; z-index: 10;
+  display: flex; gap: 6px; align-items: center;
+  padding: 6px 8px; border-radius: 10px;
+  background: rgba(11, 15, 30, 0.72); border: 1px solid rgba(212, 160, 23, 0.35);
+  font-size: 13px; opacity: 0.35; transition: opacity 0.2s;
+}
+.devbar:hover { opacity: 1; }
+.devbar button {
+  font: inherit; color: var(--text); background: rgba(30, 58, 138, 0.5);
+  border: 1px solid rgba(245, 241, 230, 0.25); border-radius: 6px; padding: 3px 9px; cursor: pointer;
+}
+.devbar button.on { background: var(--glass-gold); color: #1b1300; border-color: var(--glass-gold); }
+.devbar .sep { width: 1px; height: 18px; background: rgba(245, 241, 230, 0.25); }
+.devbar .hint { color: var(--text-dim); font-size: 11px; }
