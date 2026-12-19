@@ -10,4 +10,7 @@ export const uiText = {
   venterTekst: ui.venter.tekst,
   /** «Kombo ×5». */
   kombo: (n: number): string => ui.kombo.replace("{n}", String(n)),
+  /** Sangvalg og oppsett før runden. */
+  start: ui.start,
+  falskSanger: (prosent: number): string => ui.start.falskSanger.replace("{n}", String(prosent)),
 };

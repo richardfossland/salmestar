@@ -12,5 +12,25 @@
   "venter": {
     "tittel": "SalmeStar",
     "tekst": "Venter på sang …"
+  },
+  "start": {
+    "overskrift": "Velg sang",
+    "ingenSanger": "Fant ingen sanger. Legg sangmapper i ~/SalmeStar/songs/.",
+    "vanskelighet": "Vanskelighetsgrad",
+    "lett": "Lett",
+    "middels": "Middels",
+    "vanskelig": "Vanskelig",
+    "spillere": "Spillere",
+    "leggTilSpiller": "Legg til spiller",
+    "fjern": "Fjern",
+    "navn": "Navn",
+    "mikrofon": "Mikrofon",
+    "kanal": "Kanal",
+    "stemme": "Stemme",
+    "falskSanger": "Falsk sanger ({n} %)",
+    "start": "Syng!",
+    "starter": "Starter …",
+    "avslutt": "Til sangvalg",
+    "allsang": "Allsang (alle synger sammen)"
   }
 }

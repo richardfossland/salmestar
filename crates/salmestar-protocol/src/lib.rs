@@ -21,7 +21,7 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// Én tonehøydemåling fra én mikrofon, ca. hvert 20. ms.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub struct PitchFrame {
     pub player_id: String,
     /// Vertens sangklokke (ms) da lyden ble fanget, etter klokkesynk, men før
@@ -38,7 +38,7 @@ pub struct PitchFrame {
 /// Hvor lyden til en spiller kommer fra.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub enum MicSource {
     /// Mobil via QR-kode.
     Phone,
@@ -48,7 +48,7 @@ pub enum MicSource {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub struct Player {
     pub id: String,
     pub name: String,
@@ -65,7 +65,7 @@ pub struct Player {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub enum GameMode {
     Duel,
     Teams,
@@ -76,7 +76,7 @@ pub enum GameMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub enum Difficulty {
     /// ±2 halvtoner
     Easy,
@@ -89,7 +89,7 @@ pub enum Difficulty {
 /// Hva mobilen skal vise.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "screen", rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub enum PhoneScreen {
     Lobby,
     /// «Gjør deg klar, du synger snart».
@@ -102,7 +102,7 @@ pub enum PhoneScreen {
 /// Mobil → vert.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub enum ClientMessage {
     Join {
         protocol_version: u32,
@@ -121,7 +121,7 @@ pub enum ClientMessage {
 /// Vert → mobil.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub enum ServerMessage {
     Welcome { protocol_version: u32, player: Player },
     /// Svar på [`ClientMessage::Ping`]. `host_time` er vertens sangklokke da pingen kom fram.
@@ -144,7 +144,7 @@ pub const HOST_EVENT: &str = "salmestar://host";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub enum NoteKind {
     Normal,
     Golden,
@@ -155,7 +155,7 @@ pub enum NoteKind {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub struct NoteView {
     pub start_ms: f64,
     pub end_ms: f64,
@@ -167,7 +167,7 @@ pub struct NoteView {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub struct LineView {
     pub start_ms: f64,
     pub end_ms: f64,
@@ -177,7 +177,7 @@ pub struct LineView {
 /// Det storskjermen trenger for å tegne en sang. `tracks` har én stemme, eller to ved duett.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub struct SongView {
     pub id: String,
     pub title: String,
@@ -190,7 +190,7 @@ pub struct SongView {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub enum LineRating {
     Poor,
     Ok,
@@ -202,7 +202,7 @@ pub enum LineRating {
 /// Hvem som synger hvilken stemme i runden.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub struct Lane {
     pub player: Player,
     pub track_index: u32,
@@ -210,7 +210,7 @@ pub struct Lane {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub struct PlayerResult {
     pub player_id: String,
     pub score: u32,
@@ -221,7 +221,7 @@ pub struct PlayerResult {
 /// Rust-kjernen → storskjermen.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
-#[ts(export, export_to = "../../../packages/protocol/src/generated/")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
 pub enum HostEvent {
     SongLoaded { song: SongView, lanes: Vec<Lane> },
     /// Sangklokka, ca. 60 ganger i sekundet mens sangen spilles.

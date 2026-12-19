@@ -2,8 +2,10 @@
 //! - `audio/`   lydkort (cpal), avspilling (symphonia), tonehøyde  – agent D
 //! - `server/`  axum: HTTPS/HTTP, mobiltransport, klokkesynk         – agent A/E
 //! - `library`  import og sangbibliotek                              – agent F
+//! - `game`     spillrunden: lyd → poengøkt → storskjerm               – koordinator
 
 pub mod audio;
+pub mod game;
 
 use serde::Serialize;
 
@@ -23,6 +25,7 @@ fn app_info() -> AppInfo {
 pub fn run() {
     tauri::Builder::default()
         .manage(audio::AudioState::default())
+        .manage(game::GameState::default())
         .invoke_handler(tauri::generate_handler![
             app_info,
             audio::audio_list_inputs,
@@ -34,6 +37,11 @@ pub fn run() {
             audio::audio_status,
             audio::audio_open_input,
             audio::audio_close_input,
+            game::game_list_songs,
+            game::game_start,
+            game::game_stop,
+            game::host_ready,
+            game::host_log,
         ])
         .run(tauri::generate_context!())
         .expect("SalmeStar kunne ikke starte");

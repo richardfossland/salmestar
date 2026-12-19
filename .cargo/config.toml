@@ -1,0 +1,4 @@
+# ts-rs skriver TypeScript-filer relativt til repo-rota, så import-stier mellom
+# packages/protocol og apps/host blir riktige.
+[env]
+TS_RS_EXPORT_DIR = { value = ".", relative = true }

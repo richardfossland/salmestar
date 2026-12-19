@@ -2565,6 +2565,7 @@ dependencies = [
  "symphonia",
  "tauri",
  "tauri-build",
+ "ts-rs",
 ]
 
 [[package]]

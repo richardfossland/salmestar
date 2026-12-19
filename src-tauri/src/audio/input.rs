@@ -49,8 +49,9 @@ pub const RETRY_NS: u64 = 1_000_000_000;
 // ---------------------------------------------------------------------------
 
 /// En inngangsenhet slik frontenden ser den.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "apps/host/src/generated/")]
 pub struct InputDeviceInfo {
     /// Stabil id som sendes tilbake til `audio_open_input`.
     pub id: String,
