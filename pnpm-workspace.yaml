@@ -4,3 +4,6 @@ packages:
   - "worker"
 minimumReleaseAgeExclude:
   - pixi.js@8.24.0
+allowBuilds:
+  esbuild: true
+  workerd: true

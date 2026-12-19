@@ -73,7 +73,7 @@ importers:
     devDependencies:
       vite:
         specifier: ^8.0.0
-        version: 8.4.4(@types/node@26.6.12)
+        version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)
 
   packages/protocol: {}
 
