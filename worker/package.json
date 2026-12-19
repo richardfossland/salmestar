@@ -4,8 +4,9 @@
   "type": "module",
   "description": "Cloudflare Worker: statiske filer og relé med én Durable Object per rom (strøm G, bølge 2)",
   "scripts": {
-    "dev": "node scripts/assemble.mjs && wrangler dev",
+    "dev": "SPIKE=1 node scripts/assemble.mjs && wrangler dev",
     "build": "node scripts/assemble.mjs",
+    "build:spike": "SPIKE=1 node scripts/assemble.mjs",
     "test": "node scripts/assemble.mjs && vitest run",
     "typecheck": "tsc -p .",
     "deploy:dry": "node scripts/assemble.mjs && wrangler deploy --dry-run"

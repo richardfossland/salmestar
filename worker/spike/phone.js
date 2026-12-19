@@ -3,7 +3,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-const PROTOCOL_VERSION = 2;
+const PROTOCOL_VERSION = 3; // = PROTOCOL_VERSION i @salmestar/protocol
 const PLAYER_ID = "w0-" + Math.random().toString(36).slice(2, 6);
 const params = new URLSearchParams(location.search);
 
@@ -57,6 +57,7 @@ function ping() {
 }
 
 function onMessage(raw) {
+  if (raw === "pong") return; // svar på keepalive
   const m = JSON.parse(raw);
   const now = performance.now();
   if (m.type === "pong") {
@@ -144,6 +145,7 @@ async function start() {
       $("sent").textContent = ++s.sent;
     }, 100);
     s.pingTimer = setInterval(ping, 3000);
+    s.keepalive = setInterval(() => { if (s.ws.readyState === 1) s.ws.send("ping"); }, 25000); // relé svarer "pong"
   } catch (e) {
     showError(e.message || String(e));
     stop();
@@ -153,7 +155,7 @@ async function start() {
 function stop() {
   if (!s) return;
   s.stopped = true;
-  clearInterval(s.flush); clearInterval(s.pingTimer); clearInterval(s.synthTimer);
+  clearInterval(s.flush); clearInterval(s.pingTimer); clearInterval(s.keepalive); clearInterval(s.synthTimer);
   try { s.node && s.node.disconnect(); } catch (_) {}
   try { s.stream && s.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
   try { s.ctx && s.ctx.close(); } catch (_) {}

@@ -22,7 +22,9 @@ class Sock {
   constructor(readonly ws: WebSocket) {
     ws.accept();
     ws.addEventListener("message", (e) => {
-      this.msgs.push(JSON.parse(e.data as string));
+      const raw = e.data as string;
+      // "pong" er keepalive-svaret (ren tekst), alt annet er JSON.
+      this.msgs.push(raw === "pong" ? raw : JSON.parse(raw));
       this.wake();
     });
     ws.addEventListener("close", (e) => {
@@ -68,13 +70,14 @@ async function createRoom(): Promise<RoomCreated> {
   return res.json();
 }
 
-async function open(path: string): Promise<Sock> {
-  const res = await SELF.fetch(`https://t${path}`, { headers: { Upgrade: "websocket" } });
+async function open(path: string, headers: Record<string, string> = {}): Promise<Sock> {
+  const res = await SELF.fetch(`https://t${path}`, { headers: { Upgrade: "websocket", ...headers } });
   expect(res.status).toBe(101);
   return new Sock(res.webSocket!);
 }
 
-const openHost = (r: RoomCreated) => open(`/api/rooms/${r.code}/host?token=${r.hostToken}`);
+const hostHeaders = (token: string) => ({ "Sec-WebSocket-Protocol": `salmestar, token.${token}` });
+const openHost = (r: RoomCreated) => open(`/api/rooms/${r.code}/host`, hostHeaders(r.hostToken));
 const openPlayer = (code: string) => open(`/api/rooms/${code}/play`);
 
 const join = (name = "Ola"): ClientMessage => ({
@@ -128,12 +131,24 @@ describe("oppretting", () => {
 describe("vert", () => {
   it("avviser feil og manglende token", async () => {
     const r = await createRoom();
-    const bad = await SELF.fetch(`https://t/api/rooms/${r.code}/host?token=feil`, { headers: { Upgrade: "websocket" } });
-    expect(bad.status).toBe(403);
-    const none = await SELF.fetch(`https://t/api/rooms/${r.code}/host`, { headers: { Upgrade: "websocket" } });
-    expect(none.status).toBe(403);
-    const other = await SELF.fetch(`https://t/api/rooms/ZZZZ/host?token=${r.hostToken}`, { headers: { Upgrade: "websocket" } });
-    expect(other.status).toBe(403);
+    const up = { Upgrade: "websocket" };
+    const get = (path: string, extra: Record<string, string> = {}) => SELF.fetch(`https://t${path}`, { headers: { ...up, ...extra } });
+    expect((await get(`/api/rooms/${r.code}/host`, hostHeaders("feil"))).status).toBe(403);
+    expect((await get(`/api/rooms/${r.code}/host`)).status).toBe(403);
+    // Tokenet i URL-en gjelder ikke lenger
+    expect((await get(`/api/rooms/${r.code}/host?token=${r.hostToken}`)).status).toBe(403);
+    expect((await get(`/api/rooms/${r.code}/host?token=${r.hostToken}`, { "Sec-WebSocket-Protocol": "salmestar" })).status).toBe(403);
+    // Riktig token uten at "salmestar" er med
+    expect((await get(`/api/rooms/${r.code}/host`, { "Sec-WebSocket-Protocol": `token.${r.hostToken}` })).status).toBe(403);
+    expect((await get(`/api/rooms/ZZZZ/host`, hostHeaders(r.hostToken))).status).toBe(403);
+  });
+
+  it("godtar token i under-protokollen og ekko-er salmestar (uten tokenet)", async () => {
+    const r = await createRoom();
+    const res = await SELF.fetch(`https://t/api/rooms/${r.code}/host`, { headers: { Upgrade: "websocket", ...hostHeaders(r.hostToken) } });
+    expect(res.status).toBe(101);
+    expect(res.headers.get("Sec-WebSocket-Protocol")).toBe("salmestar");
+    res.webSocket!.accept();
   });
 
   it("får Ready med koden og tom liste", async () => {
@@ -273,7 +288,7 @@ describe("vert borte", () => {
     // Etter stengingen: ny mobil får roomClosed og verten slipper ikke inn
     const late = await openPlayer(room.code);
     expect(await late.next()).toEqual({ type: "rejected", code: "roomClosed" });
-    const h = await SELF.fetch(`https://t/api/rooms/${room.code}/host?token=${room.hostToken}`, { headers: { Upgrade: "websocket" } });
+    const h = await SELF.fetch(`https://t/api/rooms/${room.code}/host`, { headers: { Upgrade: "websocket", ...hostHeaders(room.hostToken) } });
     expect(h.status).toBe(403);
   });
 
