@@ -5,7 +5,16 @@
   "description": "Avspilling, sangklokke, mikrofon og tonehøyde i nettleseren (strøm F, bølge 2)",
   "main": "src/index.ts",
   "scripts": {
+    "build:wasm": "bash ../../crates/pitch-wasm/build.sh",
+    "dev": "pnpm build:wasm && vite demo",
+    "build": "pnpm build:wasm && vite build demo",
     "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@salmestar/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^8.0.0"
   },
   "types": "src/index.ts"
 }

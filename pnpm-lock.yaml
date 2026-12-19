@@ -65,7 +65,15 @@ importers:
         specifier: ^8.0.0
         version: 8.4.4(@types/node@26.6.12)
 
-  packages/audio-web: {}
+  packages/audio-web:
+    dependencies:
+      '@salmestar/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      vite:
+        specifier: ^8.0.0
+        version: 8.4.4(@types/node@26.6.12)
 
   packages/protocol: {}
 

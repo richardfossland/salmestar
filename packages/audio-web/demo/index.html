@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SalmeStar – lydtest</title>
+    <style>
+      body { font: 16px/1.4 system-ui, sans-serif; margin: 2rem auto; max-width: 46rem; padding: 0 1rem; background: #17141f; color: #eee; }
+      button { font: inherit; padding: .5rem 1rem; margin: 0 .5rem .5rem 0; border-radius: .4rem; border: 1px solid #665; background: #2b2640; color: inherit; cursor: pointer; }
+      button:disabled { opacity: .4; cursor: default; }
+      fieldset { border: 1px solid #443; border-radius: .5rem; margin: 0 0 1rem; }
+      legend { color: #cba; }
+      .big { font-size: 3rem; font-variant-numeric: tabular-nums; }
+      table { border-collapse: collapse; }
+      td { padding: .1rem 1rem .1rem 0; font-variant-numeric: tabular-nums; }
+      td:first-child { color: #aaa; }
+      pre { background: #0e0c14; padding: .5rem; max-height: 10rem; overflow: auto; font-size: 12px; }
+      #status { color: #9cf; min-height: 1.4em; }
+    </style>
+  </head>
+  <body>
+    <h1>SalmeStar – lydtest</h1>
+    <p id="status">Klar. Trykk «Start lyd» (nettleseren krever et klikk).</p>
+    <button id="init">Start lyd</button>
+    <button id="all" title="Starter lyd, sinus 440 Hz og sangen, og skriver en oppsummering i loggen">Selvtest (ett klikk)</button>
+
+    <fieldset>
+      <legend>Avspilling og sangklokke (skala-test)</legend>
+      <button id="play" disabled>Spill</button>
+      <button id="stop" disabled>Stopp</button>
+      <div class="big" id="songms">0 ms</div>
+      <table>
+        <tr><td>Utgangsforsinkelse</td><td id="latency">–</td></tr>
+        <tr><td>Kilde for tid</td><td id="source">–</td></tr>
+        <tr><td>Avvik mot performance.now() (nå / min / maks)</td><td id="drift">–</td></tr>
+        <tr><td>Jitter per ramme (standardavvik)</td><td id="jitter">–</td></tr>
+        <tr><td>Rammer bakover i tid</td><td id="backwards">–</td></tr>
+      </table>
+    </fieldset>
+
+    <fieldset>
+      <legend>Tonehøyde (WASM i AudioWorklet)</legend>
+      <button id="mic" disabled>Mikrofon</button>
+      <button id="tone" disabled>Sinus 440 Hz</button>
+      <label>Hz <input id="hz" type="number" value="440" min="70" max="1000" step="1" style="width:5rem" /></label>
+      <button id="toneoff" disabled>Av</button>
+      <div class="big" id="note">–</div>
+      <table>
+        <tr><td>MIDI</td><td id="midi">–</td></tr>
+        <tr><td>Frekvens</td><td id="freq">–</td></tr>
+        <tr><td>Klarhet / volum</td><td id="clar">–</td></tr>
+        <tr><td>Frame-tid (sangtid)</td><td id="ft">–</td></tr>
+        <tr><td>Målinger per sekund</td><td id="rate">–</td></tr>
+      </table>
+    </fieldset>
+    <pre id="log"></pre>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
