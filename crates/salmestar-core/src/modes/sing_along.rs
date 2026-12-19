@@ -127,11 +127,14 @@ impl SingAlongMeter {
         self.level
     }
 
-    /// Én observasjon på sangtid `t_ms`. `hits` begrenses til `singers`. `singers == 0`
-    /// (ingen mikrofoner) gjør ingenting. Kall bare mens en tone skal synges.
+    /// Én observasjon på sangtid `t_ms`. `singers` er antall mikrofoner som er med i runden nå
+    /// (tilkoblet og ikke falt ut), også de som er stille. `hits` er hvor mange av dem som treffer
+    /// og begrenses til `singers`. Er `singers == 0` (ingen mikrofoner, eller instrumental del der
+    /// kalleren melder 0) er målet 0, og måleren synker rolig. Kall også under instrumentale
+    /// partier (f.eks. hvert 100 ms) så måleren ikke fryser.
     pub fn observe(&mut self, t_ms: f64, singers: u32, hits: u32) -> Vec<MeterEvent> {
         let mut events = Vec::new();
-        if singers == 0 || !t_ms.is_finite() {
+        if !t_ms.is_finite() {
             return events;
         }
         let dt = match self.last_t {
@@ -141,7 +144,11 @@ impl SingAlongMeter {
         self.last_t = Some(t_ms);
         self.max_singers = self.max_singers.max(singers);
 
-        let target = 100.0 * f64::from(hits.min(singers)) / f64::from(singers);
+        let target = if singers == 0 {
+            0.0
+        } else {
+            100.0 * f64::from(hits.min(singers)) / f64::from(singers)
+        };
         let tau = if target >= self.value {
             RISE_TAU_MS
         } else {
@@ -275,6 +282,19 @@ mod tests {
         assert_eq!(m.summary().average, 0.0);
         run(&mut m, 0.0, 30.0, 2, 99);
         assert!(m.value() <= 100.0);
+    }
+
+    #[test]
+    fn meter_sinks_calmly_when_nobody_sings() {
+        let mut m = SingAlongMeter::new();
+        run(&mut m, 0.0, 10.0, 4, 4);
+        let top = m.value();
+        let ev = run(&mut m, 10_000.0, 1.0, 0, 0);
+        assert!(m.value() < top && m.value() > top * 0.4, "synker gradvis");
+        assert!(ev.iter().all(|e| matches!(e, MeterEvent::LevelDown { .. })));
+        run(&mut m, 11_000.0, 20.0, 0, 0);
+        assert!(m.value() < 1.0);
+        assert_eq!(m.summary().max_singers, 4);
     }
 
     #[test]

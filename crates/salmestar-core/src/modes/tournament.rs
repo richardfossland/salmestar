@@ -346,9 +346,14 @@ impl Tournament {
         })
     }
 
-    /// Avgjør en kamp (typisk etter uavgjort) med deterministisk lodd fra turneringsfrøet.
+    /// Avgjør en uavgjort kamp med deterministisk lodd fra turneringsfrøet. Gir
+    /// [`ModeError::NoTie`] med mindre siste rapport for kampen var uavgjort. En avgjort
+    /// rapport løser kampen, så en åpen kamp med omkamper har alltid endt uavgjort sist.
     pub fn decide_by_lot(&mut self, id: MatchId) -> Result<String, ModeError> {
         let replays = self.ready_match(id)?.replays;
+        if replays == 0 {
+            return Err(ModeError::NoTie);
+        }
         let salt = ((id.round as u64) << 40) ^ ((id.index as u64) << 20) ^ u64::from(replays);
         let a_wins = SeededRng::new(self.seed).fork(salt).below(2) == 0;
         self.rounds[id.round][id.index].decided_by_lot = true;
@@ -538,6 +543,16 @@ mod tests {
             t2.report_result(id, 1, 2),
             Err(ModeError::MatchDecided)
         ));
+    }
+
+    #[test]
+    fn lot_requires_a_tie_first() {
+        let mut t = Tournament::new(&ids(4), 4).unwrap();
+        let id = t.next_match().unwrap().id;
+        assert_eq!(t.decide_by_lot(id).unwrap_err(), ModeError::NoTie);
+        assert!(!t.get(id).unwrap().resolved);
+        t.report_result(id, 3, 3).unwrap();
+        assert!(t.decide_by_lot(id).is_ok());
     }
 
     #[test]
