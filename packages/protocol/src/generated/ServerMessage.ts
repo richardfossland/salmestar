@@ -6,4 +6,4 @@ import type { RejectCode } from "./RejectCode";
 /**
  * Vert → mobil.
  */
-export type ServerMessage = { "type": "welcome", protocolVersion: number, player: Player, } | { "type": "pong", id: number, clientSent: number, hostTime: number, } | { "type": "state", screen: PhoneScreen, } | { "type": "arm", startsInMs: number, noiseCalibrationMs: number, } | { "type": "rejected", code: RejectCode, } | { "type": "hostStatus", connected: boolean, };
+export type ServerMessage = { "type": "welcome", protocolVersion: number, player: Player, rejoinKey: string, } | { "type": "pong", id: number, clientSent: number, hostTime: number, } | { "type": "state", screen: PhoneScreen, } | { "type": "arm", startsInMs: number, noiseCalibrationMs: number, } | { "type": "rejected", code: RejectCode, } | { "type": "hostStatus", connected: boolean, };

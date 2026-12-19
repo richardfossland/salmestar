@@ -19,7 +19,7 @@ pub mod room;
 pub use room::RejectCode;
 
 /// Protokollversjon. Økes ved brytende endringer; mobilen viser «oppdater siden» ved avvik.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Én tonehøydemåling fra én mikrofon, ca. hvert 20. ms.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -102,7 +102,21 @@ pub enum PhoneScreen {
     Result { score: u32, title: String, place: Option<u32> },
 }
 
+/// Ny tilkobling for en spiller som allerede har vært med.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "packages/protocol/src/generated/")]
+pub struct Rejoin {
+    pub player_id: String,
+    pub key: String,
+}
+
 /// Mobil → vert.
+///
+/// **Verten stoler ikke på avsenderfelt fra mobilen.** Over reléet vet verten hvilken
+/// tilkobling (`conn`) en melding kom fra; `PitchFrame.player_id` i `Frames` skal
+/// overskrives med spilleren verten har knyttet til `conn`, og frames fra en `conn`
+/// uten spiller forkastes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[ts(export, export_to = "packages/protocol/src/generated/")]
@@ -112,8 +126,9 @@ pub enum ClientMessage {
         name: String,
         color: String,
         avatar: String,
-        /// Satt ved ny tilkobling, så spilleren beholder plassen sin.
-        previous_player_id: Option<String>,
+        /// Satt ved ny tilkobling, så spilleren beholder plassen sin. Verten godtar
+        /// det bare når `key` er lik `rejoin_key` den delte ut i `Welcome`.
+        rejoin: Option<Rejoin>,
     },
     /// Klokkesynk: mobilens egen tid når pingen ble sendt.
     Ping { id: u32, client_sent: f64 },
@@ -126,7 +141,9 @@ pub enum ClientMessage {
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[ts(export, export_to = "packages/protocol/src/generated/")]
 pub enum ServerMessage {
-    Welcome { protocol_version: u32, player: Player },
+    /// `rejoin_key` er hemmelig for denne mobilen. Den lagres lokalt og sendes i
+    /// `Join.rejoin` ved ny tilkobling, så ingen andre kan ta over plassen.
+    Welcome { protocol_version: u32, player: Player, rejoin_key: String },
     /// Svar på [`ClientMessage::Ping`]. `host_time` er vertens sangklokke da pingen kom fram.
     Pong { id: u32, client_sent: f64, host_time: f64 },
     State { screen: PhoneScreen },

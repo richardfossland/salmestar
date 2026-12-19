@@ -6,6 +6,7 @@
 //! - [`meta`]: `salmestar.json` med validering.
 //! - [`song_view`]: `SongView` fra encore `Song`.
 //! - [`song_dir`]: les en sangmappe (`song.txt` + `salmestar.json`).
+//! - [`modes`]: spillmoduser (duell, lag, send videre, turnering, allsang).
 //! - [`fake_singer`]: falsk sanger til tester.
 //!
 //! Regelvalg og avvik fra Encore står i `SCORING.md`.
@@ -13,6 +14,7 @@
 pub mod difficulty;
 pub mod fake_singer;
 pub mod meta;
+pub mod modes;
 pub mod session;
 pub mod song_dir;
 pub mod song_view;
