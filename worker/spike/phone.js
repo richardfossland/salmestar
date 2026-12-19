@@ -81,7 +81,7 @@ function onMessage(raw) {
 }
 
 function sendJoin() {
-  send({ type: "join", protocolVersion: PROTOCOL_VERSION, name: "Test " + PLAYER_ID, color: "#1d4ed8", avatar: "orgel", previousPlayerId: null });
+  send({ type: "join", protocolVersion: PROTOCOL_VERSION, name: "Test " + PLAYER_ID, color: "#1d4ed8", avatar: "orgel", rejoin: null });
   for (let i = 0; i < 8; i++) setTimeout(() => s && ping(), i * 100);
 }
 

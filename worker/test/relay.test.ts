@@ -83,7 +83,7 @@ const join = (name = "Ola"): ClientMessage => ({
   name,
   color: "#fff",
   avatar: "a",
-  previousPlayerId: null,
+  rejoin: null,
 });
 
 /** Verten og én mobil, med oppstartsmeldingene lest. */
