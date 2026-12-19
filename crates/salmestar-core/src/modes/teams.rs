@@ -6,6 +6,11 @@
 //! faktisk har sunget (har et resultat) teller med i snittet, så en som ikke har fått tur
 //! drar ikke laget ned. En som falt ut midt i en sang teller med de poengene han rakk.
 //! [`TeamScoring::Sum`] finnes for lag med like mange spillere.
+//!
+//! **Kjent svakhet (åpent spørsmål til Richard):** siden bare de som har sunget teller, kan et
+//! lag tjene på at den svakeste faller ut før han har fått poeng, eller på at han aldri får tur.
+//! Regelen er bevisst ikke endret. Alternativer: la ikke-sungne telle som 0, eller kreve at alle
+//! har sunget like mange strekk før laget kan vinne.
 
 use serde::{Deserialize, Serialize};
 
