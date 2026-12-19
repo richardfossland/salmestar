@@ -6,7 +6,7 @@ Etter hver bølge tar én Opus-review alt samlet, deretter merger koordinatoren.
 
 **Felles regler for alle strømmer**
 
-- Les `CLAUDE.md` og «Endringer 19. des.» i `docs/PLAN.md` først.
+- Les `CLAUDE.md`, «Web-app først» og «Endringer 19. des.» i `docs/PLAN.md` først.
 - Rør bare filene strømmen din eier (tabellene under). Trenger du en endring i protokollen eller i en annens filer, stopp og beskriv endringen i rapporten.
 - `src-tauri/src/lib.rs`: legg bare til din egen `mod`-linje og dine kommandoer i `generate_handler!`. Hold resten i egen modul.
 - Kopierer du kode fra Encore, OpenStar eller AllKaraoke, sjekk lisensen for akkurat den fila. Legg en kildekommentar øverst og en rad i `THIRD_PARTY_NOTICES.md`. Aldri GPL.
@@ -110,15 +110,91 @@ Lag `spike/phone-mic/README.md` med en steg-for-steg testprosedyre for Richard o
 
 Én Opus-review av alle fire grenene samlet. Deretter merge, og kobling: D-avspilling og D-mikrofon → B `ScoringSession` → `HostEvent` → C-skjermen. **Kravet i fase 1:** tre testsanger kan spilles fra start til slutt med vertens mikrofon, og poengtestene passerer.
 
-## Bølge 2 (etter fase 0-svaret fra Richard)
+## Gammel plan for Tauri (parkert)
+
+Den gamle bølge 2 og 3 (Tauri-server, `library.rs`, kanalvalg og pakking) er parkert til en eventuell lokal app. Se «Bølge 2 – web» under.
+
+## Bølge 2 – web (erstatter den gamle bølge 2 og 3)
+
+Gjelder etter at Richard bestemte «web-app først» (se `docs/PLAN.md`, «Web-app først»). Tauri-delene røres ikke.
+
+**Før bølgen starter (koordinatoren):**
+
+- Legg rom-meldingene inn i `crates/salmestar-protocol`, i en ny modul `room`, og generer TS. Meldingene er:
+  - `CreateRoom` og `RoomCreated{code, host_token}`
+  - `Join{code, player_id, name}`, `Welcome`, `Ping` og `Pong`
+  - `Frames{player_id, frames: Vec<PitchFrame>}`
+  - `PlayerStatus` og `RoomClosed`
+- Lag tomme mapper og eierskap: `crates/salmestar-wasm`, `crates/pitch-wasm`, `packages/audio-web`, `worker/`.
 
 | | Strøm | Eier |
 | --- | --- | --- |
-| E | Mobilklient, lobby med QR, valgt transport, klokkesynk, ny tilkobling, Wake Lock | `apps/phone/`, `src-tauri/src/server/` |
-| F | Sangbibliotek: import av mappe og zip, validering, rettighetsskjema, sangvalg med filter | `src-tauri/src/library.rs`, `apps/host/src/screens/library/` |
-| G | Spillmoduser som ren Rust-logikk med tester (duell, lag, send videre med byttepunkter, turnering 4/8/16, allsang) | `crates/salmestar-core/src/modes/` |
-| H | Kirkeglass-design, fire PixiJS-temaer, kommentatorfigur, lokale fonter | `apps/host/src/theme/`, `content/themes/` |
+| E | Poeng i nettleseren: `ScoringSession` som WASM, og `webFeed.ts` | `crates/salmestar-wasm/`, `apps/host/src/feed/webFeed*.ts` |
+| F | Lyd i nettleseren: avspilling, klokke, vertsmikrofon og tonehøyde i AudioWorklet | `crates/pitch-wasm/`, `packages/audio-web/` |
+| G | Relé: Cloudflare Worker og Durable Object per rom, og testsidene for W0 | `worker/` |
+| H | Spillmoduser som ren Rust-logikk med tester: duell, lag, send videre med byttepunkter, turnering 4/8/16 og allsang | `crates/salmestar-core/src/modes/` |
 
-## Bølge 3
+### E – Poeng i nettleseren
 
-Modusene kobles inn i skjermene, humortekst (Richard redigerer), lydeffekter, kalibrering ut → inn og kanalvalg for lydanlegg, pakking for macOS og Windows, og lisensfil for `licensed`-pakker.
+- Tynt wasm-bindgen-lag over `salmestar-core::ScoringSession`. Det skal kunne laste sang (UltraStar-tekst og `salmestar.json` som strenger), legge til spillere og motta `PitchFrame`-er. På hvert kall til `tick(t)` gir det ut `HostEvent`-er som JSON, med akkurat de samme typene Tauri sender.
+- Bygg med `wasm-pack` eller `wasm-bindgen-cli` til `crates/salmestar-wasm/pkg`, og legg et skript i `package.json`.
+- Legg `webFeed.ts` i samme grensesnitt som `fakeFeed.ts` og `tauriFeed.ts` (`apps/host/src/feed/types.ts`). Den tar imot frames fra en kilde (mikrofon eller relé) og en klokke, og driver skjermen.
+- **Ferdig når:**
+  - Det finnes en felles test som kjører den perfekte falske sangeren gjennom både Rust og WASM, og som gir lik poengsum.
+  - I nettleseren, uten Tauri, spilles «Duetten» med falske sangere gjennom WASM og gir 10 000 / 10 000.
+
+### F – Lyd i nettleseren
+
+- `crates/pitch-wasm`: wasm-bindgen over `encore-core::PitchDetector`. Den skal være så liten at den kan lastes i en AudioWorklet.
+- `packages/audio-web`:
+  - `player.ts`: dekoder og spiller sangens lyd med Web Audio.
+  - `clock.ts`: sangklokke fra `AudioContext.currentTime`, `getOutputTimestamp()` og `outputLatency`.
+  - `mic.ts`: `getUserMedia` med `echoCancellation`, `noiseSuppression` og `autoGainControl` slått av.
+  - `pitch-worklet`: kjører `pitch-wasm` og gir ut `PitchFrame` stemplet med sangtid.
+- Pakken skal kunne brukes både av verten og av mobilen.
+- **Ferdig når:**
+  - En testside spiller `skala-test`.
+  - Klokka går jevnt mot lydutgangen (målt avvik logges).
+  - En sinustone fra høyttaleren eller en fil gir riktig MIDI-tone gjennom workleten.
+  - Testet i Chrome og Safari.
+
+### G – Relé
+
+- `worker/` er én Cloudflare Worker, satt opp med `wrangler.jsonc`:
+  - Den serverer de statiske byggene av `apps/host` og `apps/phone` (Workers static assets).
+  - Den har én Durable Object per rom, med WebSocket Hibernation API.
+  - Den bruker rom-meldingene fra `salmestar-protocol`.
+- Rommet:
+  - Romkoden er fire bokstaver uten tvetydige tegn.
+  - Verten får et `host_token`.
+  - Frames fra mobilene går bare til verten. Vertens meldinger går bare til den mobilen de gjelder.
+  - Rommet stenges når verten har vært borte i 10 minutter.
+  - Ingenting lagres utover tilkoblingene, og tonehøyde logges ikke.
+  - Grenser: maks 12 spillere per rom, maks pakkestørrelse, og ratebegrensning per tilkobling.
+- Testsidene for W0 (`worker/spike/`):
+  - **Mobilside:** leser mikrofonen og viser tonen. Bruk workleten fra `spike/phone-mic` til F er ferdig.
+  - **Vertsside:** viser kurven og median og høyeste forsinkelse.
+- Lokalt med `wrangler dev`. **Ikke deploy.** Koordinatoren deployer testadressen etter at Richard har sagt ja.
+- **Ferdig når:**
+  - Tester med Miniflare (eller vitest-pool-workers) dekker oppretting, join, ruting, vertstoken, ny tilkobling og at rommet stenges.
+  - To nettleserfaner mot `wrangler dev` viser kurven med forsinkelse under 50 ms lokalt.
+
+### H – Spillmoduser
+
+- Uendret fra den gamle bølge 2 (G der). Dette er ren Rust i `salmestar-core`, uavhengig av web eller Tauri, med tester for hver modus.
+
+### Etter bølge 2 (koordinatoren)
+
+- Én Opus-review av alle fire grenene samlet, deretter merge.
+- Kobling for W1: F-mikrofon og F-klokke inn i E `webFeed`, og videre til skjermen. `apps/host` velger web-feeden når den ikke kjører i Tauri. Falsk feed beholdes som utviklingsvalg.
+- Deploy av W0-testsidene til `*.workers.dev` når Richard sier ja, så han kan teste mobilene.
+
+## Bølge 3 – web
+
+| | Strøm | Eier |
+| --- | --- | --- |
+| I | Mobilklient: QR og romkode, lobby, join, klokkesynk, ny tilkobling, Wake Lock og frames via reléet | `apps/phone/` |
+| J | Sangbibliotek i nettleseren: frie salmer som statiske filer med indeks, import av mappe og zip til IndexedDB/OPFS, validering og sangvalg med filter | `apps/host/src/library/`, `scripts/build-songs` |
+| K | Kirkeglass-design, fire PixiJS-temaer, kommentatorfigur og lokale fonter | `apps/host/src/theme/`, `content/themes/` |
+
+Deretter kobles modusene inn i skjermene, og humortekst og lydeffekter legges inn. Til slutt kommer deploy til `salmestar.sundaysuite.app` og riggtest (W6).

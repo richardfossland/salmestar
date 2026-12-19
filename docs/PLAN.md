@@ -1,12 +1,110 @@
 # SalmeStar – implementeringsplan
 
-18\. des. 2026 · @Richard Fossland · revidert 19. des. 2026
+18\. des. 2026 · @Richard Fossland · revidert 19. des. 2026 (to ganger)
 
+> **Revisjon 19. des. kveld:** SalmeStar blir en web-app først. Seksjonen «Web-app først» rett under
+> gjelder foran alt annet. Tauri-delene beholdes til en eventuell lokal app senere.
+>
 > **Revisjon 19. des.:** Etter søk etter lignende prosjekter gjenbruker vi kjernen fra
 > [Encore](https://github.com/lagmoellertim/encore) (MIT). Seksjonen «Endringer 19. des.»
 > rett under er gjeldende der den avviker fra resten av dokumentet.
 
-## Endringer 19. des. (gjeldende)
+## Web-app først – 19. des. kveld (gjeldende)
+
+Richard har bestemt at SalmeStar i første omgang skal være en **web-app** på `salmestar.sundaysuite.app`, som Turnering, Sjakk og Quiz. En lokal app kan komme senere. Derfor blir Tauri-arbeidet (`src-tauri/`, Rust-lyd og `game.rs`) liggende urørt. Seksjonen under gjelder foran både «Endringer 19. des.» og resten av dokumentet der de er uenige.
+
+### Hva som endres
+
+| | Før (Tauri) | Nå (web) |
+| --- | --- | --- |
+| Hvor det kjører | Installert app på PC-en | Nettleser på PC-en mot projektor (Chrome eller Edge anbefales, Safari skal virke) |
+| Nett | Lokalt wifi, uten internett | **Krever internett.** Wifi eller mobildata på mobilene, internett på PC-en |
+| Mobil som mikrofon | HTTPS på lokalnett (største risiko, reiseruter anbefalt) | Vanlig HTTPS på `salmestar.sundaysuite.app`. Klientisolasjon på skolenett spiller ingen rolle, fordi alt går via internett |
+| Avspilling og klokke | symphonia + cpal i Rust | Web Audio (`AudioContext`). Lydutgangens tid er hovedklokka |
+| Poengberegning | Rust i Tauri | **Fortsatt Rust**, kompilert til WebAssembly og kjørt i nettleseren |
+| Vertens mikrofon | cpal, valgfri kanal | `getUserMedia`. Én mikrofon per enhet, uten kanalvalg |
+| Lydkort med flere kanaler | Kanal 1–8 per spiller | **Ikke i web-versjonen.** Venter til en lokal app |
+| Sanger | Mappe på PC-en | Frie salmer ligger på serveren. Egne sanger lastes inn i nettleseren og lagres der, uten opplasting |
+| Innlogging | Ingen | Ingen. Romkode og QR, som Chase og Quiz |
+
+Det som står seg: storskjermen (Preact og PixiJS), `encore-core`, `salmestar-core`, protokollen i `crates/salmestar-protocol`, sangformatet, humortekstene i `content/` og testene.
+
+### Arkitektur
+
+```
+ Mobil (nettleser)                Cloudflare                   Storskjerm (nettleser på PC-en)
+ ┌───────────────────┐   wss    ┌──────────────────────┐  wss  ┌────────────────────────────────┐
+ │ getUserMedia      │ ───────▶ │ Worker               │ ────▶ │ Rom-tilkobling (vert)          │
+ │ AudioWorklet:     │ PitchFrame│  └ Durable Object   │       │ salmestar-wasm:                │
+ │  PitchDetector    │  i pakker │    per rom (ruter,  │       │  ScoringSession → HostEvent    │
+ │  (encore-core,    │ ◀─────── │    lagrer ingenting) │ ◀──── │ Web Audio: avspilling + klokke │
+ │  WASM)            │ klokke,   └──────────────────────┘       │ getUserMedia: vertens mikrofon │
+ │ Wake Lock         │ status                                   │ PixiJS-skjermen (uendret)      │
+ └───────────────────┘                                          └────────────────────────────────┘
+```
+
+- **Verten er nettleseren på storskjermen.** Den eier spillet, spiller av lyden og regner poengene, slik Tauri-verten gjorde. Serveren regner ingenting.
+- **`crates/salmestar-wasm` (ny)** er et tynt lag med wasm-bindgen over `ScoringSession`: last sang, legg til spillere, send inn frames, les ut `HostEvent`. Det er de samme JSON-typene Tauri sender i dag. Storskjermen får en ny `webFeed.ts` ved siden av `fakeFeed.ts` og `tauriFeed.ts`, og selve skjermen endres ikke.
+- **Mobilen bruker samme `PitchDetector`** (encore-core som WASM) i en AudioWorklet. Den sender bare `PitchFrame`-er, samlet i pakker omtrent ti ganger i sekundet. Det går aldri lyd over nettet.
+- **Relé: én Cloudflare Durable Object per rom**, med WebSocket Hibernation, slik Chase gjør (ADR-033 der). Romkoden er objektets navn.
+  - Reléet sender mobilenes pakker bare til verten, og vertens meldinger bare til riktig mobil.
+  - Det lagrer ingenting utover hvem som er koblet til, og logger ikke tonehøyde.
+  - Verten får et hemmelig vertstoken når rommet lages, så ingen andre kan late som de er verten.
+- **Hvorfor ikke Supabase broadcast** (som SundayRoom): Supabase teller hver melding én gang per mottaker på kanalen. Fire mobiler med ti pakker i sekundet og ni mottakere blir rundt 360 meldinger i sekundet, mens gratisplanen tåler 100 for hele det delte prosjektet. Reléet ruter direkte og har ikke dette taket.
+- **Hvorfor ikke Next.js:** skjermene er allerede Preact og Vite, og spillet er én side med lerret. Bygget legges ut som statiske filer i samme Worker som reléet (Workers static assets) og deployes med `wrangler`. Domenet blir `salmestar.sundaysuite.app` som de andre. Det trengs verken database eller tjenestenøkkel.
+- **Ideer vi tar fra SundayRoom:** romkode med fire bokstaver og spiller-id i localStorage, slik at samme mobil blir samme spiller etter brudd. Verten lagrer også tilstanden fortløpende, så en omlasting av storskjermen gjenopptar runden. Vi bygger ikke på SundayRoom-koden nå, fordi den går over Supabase og ikke er deployet.
+
+### Tid og forsinkelse
+
+- Mobilen synkroniserer klokka med verten via ping/pong gjennom reléet. Hver frame stemples med **sangtiden da lyden ble fanget**.
+- Nettforsinkelsen påvirker derfor ikke poengene, bare hvor fort tonekurven dukker opp på skjermen. Verten venter en kort frist (ca. 300 ms, justerbar) før en note gjøres opp.
+- Forsinkelsen fra høyttaler til mikrofon måles i kalibreringen, som før. Den trekkes fra én gang, i `ScoringSession`.
+- Storskjermfanen må være synlig. Nettlesere struper skjulte faner, akkurat som WKWebView gjorde. Avspilling og poeng går videre, men tegningen stopper.
+
+### Sanger og rettigheter
+
+- **Frie salmer** (public domain, egne opptak) ligger som statiske filer i Worker-bygget og vises i sangvalget for alle.
+- **Egne sanger:** Richard velger en mappe eller zip i nettleseren. Sangen valideres og lagres i nettleserens egen lagring (IndexedDB eller OPFS) på den PC-en. Den lastes aldri opp, så vi distribuerer ingenting vi ikke har lov til å dele.
+- Lydformat i sangpakkene: mp3 eller m4a (AAC), som alle nettlesere spiller. Importen advarer mot formater Safari ikke støtter.
+- `licensed`-pakker og lisensfil (lovsang) venter til etter web-versjonen.
+
+### Regler som endres
+
+- «Ingen skytjenester, ingen eksterne kall» blir: **ingen kall til andre enn vår egen Worker** på `salmestar.sundaysuite.app`. Ingen analyse, ingen sporing, ingen CDN-fonter, ingen tredjepartsskript. Fonter og lyd ligger i bygget.
+- «Poeng regnes i Rust» gjelder fortsatt, nå via WASM.
+- Ingen innlogging, ingen kontoer og ingen lagring av lyd gjelder fortsatt.
+
+### Faser for web-versjonen
+
+Fasene under erstatter fase 0–6 i «Faser og milepæler». Hver fase har et krav som må være oppfylt før den regnes som ferdig.
+
+1. **W0 – Mobilmikrofon over nett (teknisk test, kort)**
+   - Minimal Worker med Durable Object på en testadresse (`*.workers.dev`), en mobilside som viser tonehøyde, og en vertsside som viser kurven og måler forsinkelsen.
+   - Richard tester på iPhone (Safari) og Android (Chrome), over skolens wifi, kirkas wifi og mobildata.
+   - **Krav:** begge mobiltypene virker, median forsinkelse fra mobil til vert er under 250 ms, og ingen faller ut på fem minutter.
+2. **W1 – Web-vert med én spiller**
+   - `salmestar-wasm`, avspilling og klokke med Web Audio, vertens mikrofon via `getUserMedia`, og `webFeed.ts`. Sangvalget og spillskjermen fra fase 1 gjenbrukes.
+   - **Krav:** de tre testsangene spilles fra start til slutt i Chrome og Safari med vertens mikrofon. Poengene fra WASM er lik poengene fra de samme testene i Rust (felles testdata).
+3. **W2 – Mobil som mikrofon**
+   - Rom med QR og romkode, lobby, join, klokkesynk, ny tilkobling etter brudd, Wake Lock og duell med 2–4 mobiler.
+   - **Krav:** fire mobiler synger samtidig gjennom en hel sang uten at noen faller ut.
+4. **W3 – Sangbibliotek**
+   - De frie salmene på serveren og import av egne sanger i nettleseren, med validering, rettighetsskjema og sangvalg med filter. Første pakke med 10 frie salmer.
+   - **Krav:** Richard importerer en sang fra Yass i nettleseren uten å åpne koden.
+5. **W4 – Alle spillmoduser:** lag mot lag, Send mikrofonen videre, turnering (4/8/16) og allsang med menighetsmåler.
+6. **W5 – Humor og design:** kommentator, titler, lydeffekter, utfordringskort, kirkeglass-UI og fire animerte temaer.
+7. **W6 – Produksjon:** deploy til `salmestar.sundaysuite.app` og riggtest med en ekte gruppe. **Krav:** en hel klubbkveld kjøres uten hjelp fra utvikler.
+
+**Senere (lokal app, ikke planlagt nå):** samme web-bygg pakkes i Tauri, med en LAN-transport bak det samme grensesnittet, uten internett. Lydkort med flere kanaler, kalibrering og pakking for macOS og Windows kommer da tilbake. Rust-lyden og `game.rs` vi allerede har, er utgangspunktet.
+
+### Kostnad og drift
+
+- Durable Objects og WebSocket-meldinger er billige ved denne bruken: fire mobiler i to timer er noen titalls tusen meldinger. Det skal sjekkes mot Cloudflare-kontoens plan før W2. Chase kjører allerede Durable Objects på samme konto.
+- Deploy følger suitens regler for trygg deploy, men uten tjenestenøkkel, fordi SalmeStar ikke har noen database.
+
+---
+
+## Endringer 19. des. (gjelder der «Web-app først» ikke sier noe annet)
 
 **Gjenbruk**
 
