@@ -19,3 +19,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 salmestar-core = { path = "../crates/salmestar-core" }
 salmestar-protocol = { path = "../crates/salmestar-protocol" }
+encore-core = { path = "../crates/encore-core" }
+anyhow = { workspace = true }
+crossbeam-channel = "0.5"
+# Lyd (arbeidsstrøm D). Versjonene følger encore-audio.
+cpal = "0.18"
+symphonia = { version = "0.6.1", features = ["mp3", "wav", "ogg", "vorbis", "pcm"] }
+rtrb = "0.4.1"
