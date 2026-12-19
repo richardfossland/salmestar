@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SalmeStar – W0 mobil</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>SalmeStar – W0 mobil (mikrofontest)</h1>
+<div class="card">
+  <div class="row">
+    <label>Romkode <input id="room" type="text" maxlength="4" autocomplete="off"></label>
+    <label><input id="synth" type="checkbox"> syntetisk tone (uten mikrofon)</label>
+  </div>
+  <div class="row" style="margin-top:12px"><button id="start">Start</button><button id="stop" class="sec" disabled>Stopp</button><span id="status" class="dim">klar</span></div>
+  <div id="err" class="bad" style="margin-top:8px"></div>
+</div>
+<div class="card">
+  <div id="note">–</div>
+  <div id="cents">&nbsp;</div>
+  <div class="bar"><i id="vol"></i></div>
+  <div class="dim" style="margin-top:6px">Volum <span id="rmsText">–</span> · klarhet <span id="clarText">–</span></div>
+</div>
+<div class="card">
+  <table>
+    <tr><td>Rundtur ping/pong (median / høyeste)</td><td id="rtt">–</td></tr>
+    <tr><td>Klokkeforskjell mot verten</td><td id="offset">–</td></tr>
+    <tr><td>Pakker sendt</td><td id="sent">0</td></tr>
+    <tr><td>Vert</td><td id="host">–</td></tr>
+  </table>
+</div>
+<div class="card"><textarea id="log" readonly></textarea></div>
+<script src="phone.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  // SalmeStar: statiske filer (storskjerm på /, mobil på /m/) og relé (én Durable Object per rom).
+  // Ikke deployet ennå. Se worker/README.md for oppsett og kommandoer.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "salmestar",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    // Bygges av `pnpm build` i worker/ (scripts/assemble.mjs): apps/host/dist → /, apps/phone/dist → /m/
+    "directory": "./public",
+    // Bare /api/* går via Worker-koden. Resten serveres direkte av static assets.
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "observability": { "enabled": false }
+}
