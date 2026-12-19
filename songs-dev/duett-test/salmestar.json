@@ -1,0 +1,13 @@
+{
+  "id": "duett-test",
+  "category": "test",
+  "theme": "test",
+  "difficulty": 2,
+  "rights": {
+    "text": "Syntetisk testtekst, ingen rettigheter",
+    "melody": "Syntetisk testmelodi, ingen rettigheter",
+    "recording": "Syntetisk lyd laget av make_test_songs",
+    "license": "free"
+  },
+  "tags": ["test", "duett"]
+}

@@ -1,0 +1,26 @@
+#VERSION:1.0.0
+#TITLE:Skalaen
+#ARTIST:SalmeStar testsang
+#MP3:audio.wav
+#BPM:120
+#GAP:1500
+: 0 4 0 Do
+: 4 4 2 re
+: 8 4 4 mi
+: 12 4 5 fa
+- 16
+: 16 4 7 sol
+: 20 4 9 la
+: 24 4 11 si
+: 28 4 12 do
+- 32
+: 36 4 12 do
+: 40 4 11 si
+: 44 4 9 la
+: 48 4 7 sol
+- 52
+: 52 4 5 fa
+: 56 4 4 mi
+: 60 4 2 re
+: 64 8 0 do
+E

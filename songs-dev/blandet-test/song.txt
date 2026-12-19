@@ -1,0 +1,26 @@
+#VERSION:1.0.0
+#TITLE:Blandet
+#ARTIST:SalmeStar testsang
+#MP3:audio.wav
+#BPM:120
+#BPM: 40 90
+#GAP:1000
+: 0 4 0 Hal-
+: 4 4 2 le-
+* 8 8 4 lu-
+: 16 4 2 ja
+- 20
+R 24 4 0 Ta
+R 28 4 0 ler
+G 32 8 0 ryt-
+R 40 4 0 me
+- 44
+F 48 8 0 Aaah
+: 56 4 7 Sing
+* 60 4 9 høyt
+- 64
+: 68 4 7 Nå
+: 72 4 5 går
+: 76 4 4 vi
+* 80 8 0 hjem
+E

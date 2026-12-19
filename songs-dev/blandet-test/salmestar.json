@@ -1,0 +1,13 @@
+{
+  "id": "blandet-test",
+  "category": "test",
+  "theme": "test",
+  "difficulty": 3,
+  "rights": {
+    "text": "Syntetisk testtekst, ingen rettigheter",
+    "melody": "Syntetisk testmelodi, ingen rettigheter",
+    "recording": "Syntetisk lyd laget av make_test_songs",
+    "license": "free"
+  },
+  "tags": ["test", "gylden", "rap", "bpm-skifte"]
+}
